@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0"/>
+<title>라이더 타임라인</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+html,body,#map{height:100%;margin:0;padding:0;background:#eef0f2;font-family:sans-serif}
+.legend{position:absolute;left:10px;bottom:14px;z-index:1000;background:rgba(255,255,255,.94);padding:6px 10px;border-radius:10px;font-size:12px;line-height:1.5;box-shadow:0 1px 6px rgba(0,0,0,.2)}
+.num{background:#FF5722;color:#fff;border:2px solid #fff;border-radius:50%;width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:bold;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+#err{position:absolute;top:8px;left:8px;right:8px;z-index:1001;background:#fff3cd;border:1px solid #ffe08a;padding:8px 10px;border-radius:8px;font-size:13px;display:none}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="legend">— 이동 경로 &nbsp; <span style="color:#FF5722;font-weight:bold">●</span> 대기(체류) 지점</div>
+<div id="err">지도(Leaflet/OpenStreetMap)를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+var map, route, stayLayer, markers = [], ready = false, pending = null;
+
+function init(){
+  if (typeof L === 'undefined') { document.getElementById('err').style.display = 'block'; return; }
+  if (map) return;
+  map = L.map('map', {zoomControl:true, preferCanvas:true}).setView([37.5048, 127.0901], 14);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'&copy; OpenStreetMap'}).addTo(map);
+  route = L.layerGroup().addTo(map);
+  stayLayer = L.layerGroup().addTo(map);
+  ready = true;
+  if (pending) { var p = pending; pending = null; apply(p); }
+}
+
+// points: [[lat,lng],...], stays: [{n:1, lat, lng, label:'14:12 ~ 14:20 (8분 대기)'}]
+function setDay(points, stays){
+  if (!ready) { pending = {points:points, stays:stays}; init(); return; }
+  apply({points:points, stays:stays});
+}
+
+function apply(data){
+  if (typeof L === 'undefined' || !map) return;
+  route.clearLayers(); stayLayer.clearLayers(); markers = [];
+  var pts = data.points || [];
+  if (pts.length > 1) {
+    L.polyline(pts, {color:'#1E88E5', weight:4, opacity:0.85}).addTo(route);
+  }
+  var st = data.stays || [];
+  for (var i = 0; i < st.length; i++) {
+    var s = st[i];
+    var icon = L.divIcon({className:'', html:'<div class="num">' + s.n + '</div>', iconSize:[26,26], iconAnchor:[13,13]});
+    var m = L.marker([s.lat, s.lng], {icon:icon}).addTo(stayLayer);
+    m.bindPopup('<b>🛑 ' + s.n + '번 대기</b><br/>' + escapeHtml(s.label));
+    markers.push(m);
+  }
+  if (pts.length) {
+    map.fitBounds(L.latLngBounds(pts), {padding:[24,24], maxZoom:17});
+  } else if (st.length) {
+    map.setView([st[0].lat, st[0].lng], 15);
+  }
+}
+
+function focusStay(idx){
+  if (!map || idx < 0 || idx >= markers.length) return;
+  var m = markers[idx];
+  map.setView(m.getLatLng(), 17);
+  m.openPopup();
+}
+
+function escapeHtml(s){
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+window.setDay = setDay;
+window.focusStay = focusStay;
+init();
+</script>
+</body>
+</html>

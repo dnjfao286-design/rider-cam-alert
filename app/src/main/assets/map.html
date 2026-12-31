@@ -17,11 +17,12 @@ html,body,#map{height:100%;margin:0;padding:0;background:#eef0f2;font-family:san
 <div class="legend">
   <div><span class="dot" style="background:#E53935"></span>후면 단속 카메라</div>
   <div><span class="dot" style="background:#1E88E5"></span>일반 단속 (신호·과속·구간 등)</div>
+  <div><span class="dot" style="background:#FDD835;border:1px solid #F57F17"></span>내 제보 (후면)</div>
 </div>
 <div id="err">지도(Leaflet/OpenStreetMap)를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-var map, userMarker, layer, ready = false, pending = null;
+var map, userMarker, layer, reportLayer, ready = false, pending = null, pendingReports = null;
 var TYPES = {1:'과속 단속', 2:'신호 단속', 3:'신호+과속 단속', 4:'통행위반 단속', 5:'구간단속', 6:'기타 단속'};
 
 function init(){
@@ -33,8 +34,31 @@ function init(){
   map = L.map('map', {zoomControl:true, preferCanvas:true}).setView([37.5048, 127.0901], 14);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'&copy; OpenStreetMap'}).addTo(map);
   layer = L.layerGroup().addTo(map);
+  reportLayer = L.layerGroup().addTo(map);
   ready = true;
+  if (pendingReports) { var pr = pendingReports; pendingReports = null; applyReports(pr); }
   if (pending) { var p = pending; pending = null; apply(p.lat, p.lon, p.cams); }
+}
+
+// 내 제보: [{a:lat, o:lng, m:memo, s:status, t:tsText}]
+function setReports(list){
+  if (!ready) { pendingReports = list; init(); return; }
+  applyReports(list);
+}
+
+function applyReports(list){
+  if (typeof L === 'undefined' || !map || !reportLayer) return;
+  reportLayer.clearLayers();
+  for (var i = 0; i < list.length; i++) {
+    var r = list[i];
+    var m = L.circleMarker([r.a, r.o], {
+      radius: 9, color: '#F57F17', weight: 3,
+      fillColor: r.s === 'uploaded' ? '#FDD835' : '#FFF176', fillOpacity: 1
+    });
+    var html = '<b>📍 내 제보 (후면)</b><br/>' + (r.m ? escapeHtml(r.m) + '<br/>' : '') + '🕒 ' + escapeHtml(r.t || '') + ' · ' + (r.s === 'uploaded' ? '업로드됨' : '대기 중');
+    m.bindPopup(html);
+    m.addTo(reportLayer);
+  }
 }
 
 function setData(lat, lon, cams){
@@ -71,6 +95,7 @@ function escapeHtml(s){
 }
 
 window.setData = setData;
+window.setReports = setReports;
 init();
 </script>
 </body>
