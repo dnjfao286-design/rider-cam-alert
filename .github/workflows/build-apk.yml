@@ -1,0 +1,58 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Prepare APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/rider-cam-alert-debug.apk
+          ls -lh dist/
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rider-cam-alert-debug-apk
+          path: dist/rider-cam-alert-debug.apk
+          if-no-files-found: error
+
+      - name: Create or update GitHub Release
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v0.1.0"
+          TITLE="단속카메라 알림 MVP v0.1.0"
+          NOTES="라이더용 후면·전체 단속카메라 음성 알림 APK (MVP) — 전국무인교통단속카메라표준데이터(data.go.kr 15028200) 내장"
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/rider-cam-alert-debug.apk -R "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/rider-cam-alert-debug.apk -R "$GITHUB_REPOSITORY" --title "$TITLE" --notes "$NOTES" || \
+            gh release upload "$TAG" dist/rider-cam-alert-debug.apk -R "$GITHUB_REPOSITORY" --clobber
+          fi
