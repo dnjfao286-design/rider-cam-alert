@@ -10,19 +10,32 @@ html,body,#map{height:100%;margin:0;padding:0;background:#eef0f2;font-family:san
 .legend{position:absolute;left:10px;bottom:16px;z-index:1000;background:rgba(255,255,255,.94);padding:8px 10px;border-radius:10px;font-size:12px;line-height:1.6;box-shadow:0 1px 6px rgba(0,0,0,.2)}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
 #err{position:absolute;top:10px;left:10px;right:10px;z-index:1001;background:#fff3cd;border:1px solid #ffe08a;padding:8px 10px;border-radius:8px;font-size:13px;display:none}
+#repairStatus{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:1002;background:rgba(27,94,32,.95);color:#fff;padding:7px 14px;border-radius:18px;font-size:13px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,.25);white-space:nowrap;max-width:94%;overflow:hidden;text-overflow:ellipsis;display:none}
+.repair-pin{background:none;border:none}
+.repair-pin .pin{width:28px;height:28px;border-radius:50%;background:#2E7D32;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;font-size:15px;line-height:1}
+.repair-pop{min-width:180px;max-width:260px;font-size:13px;line-height:1.5}
+.repair-pop b{font-size:14px}
+.repair-pop .btns{margin-top:7px;display:flex;gap:6px;flex-wrap:wrap}
+.repair-pop a{display:inline-block;padding:5px 9px;border-radius:7px;text-decoration:none;font-weight:bold;font-size:12px;color:#fff}
+.repair-pop a.tel{background:#1565C0}
+.repair-pop a.kakao{background:#F9A825}
+.repair-pop a.geo{background:#2E7D32}
 </style>
 </head>
 <body>
 <div id="map"></div>
+<div id="repairStatus"></div>
 <div class="legend">
   <div><span class="dot" style="background:#E53935"></span>후면 단속 카메라</div>
   <div><span class="dot" style="background:#1E88E5"></span>일반 단속 (신호·과속·구간 등)</div>
   <div><span class="dot" style="background:#FDD835;border:1px solid #F57F17"></span>내 제보 (후면)</div>
+  <div><span class="dot" style="background:#2E7D32"></span>🔧 오토바이 수리점 (토글 ON)</div>
 </div>
 <div id="err">지도(Leaflet/OpenStreetMap)를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-var map, userMarker, layer, reportLayer, ready = false, pending = null, pendingReports = null;
+var map, userMarker, layer, reportLayer, repairLayer, ready = false, pending = null, pendingReports = null;
+var repairEnabled = false, repairLastCenter = null, repairLastAt = 0, userLat = null, userLon = null;
 var TYPES = {1:'과속 단속', 2:'신호 단속', 3:'신호+과속 단속', 4:'통행위반 단속', 5:'구간단속', 6:'기타 단속'};
 
 function init(){
@@ -35,9 +48,31 @@ function init(){
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'&copy; OpenStreetMap'}).addTo(map);
   layer = L.layerGroup().addTo(map);
   reportLayer = L.layerGroup().addTo(map);
+  repairLayer = L.layerGroup().addTo(map);
+  map.on('moveend', function(){
+    if (!repairEnabled || !map) return;
+    var c = map.getCenter();
+    var now = Date.now();
+    if (now - repairLastAt < 15000) return;
+    if (!repairLastCenter || hav(c.lat, c.lng, repairLastCenter[0], repairLastCenter[1]) > 1500) {
+      if (window.AndroidRepair && window.AndroidRepair.search) {
+        repairLastAt = now;
+        repairLastCenter = [c.lat, c.lng];
+        window.AndroidRepair.search(c.lat, c.lng);
+      }
+    }
+  });
   ready = true;
   if (pendingReports) { var pr = pendingReports; pendingReports = null; applyReports(pr); }
   if (pending) { var p = pending; pending = null; apply(p.lat, p.lon, p.cams); }
+  if (repairEnabled) setRepairEnabled(true);
+}
+
+function hav(a,b,c,d){
+  var R=6371000, p=Math.PI/180;
+  var dp=(c-a)*p, dl=(d-b)*p;
+  var x=Math.sin(dp/2)*Math.sin(dp/2)+Math.cos(a*p)*Math.cos(c*p)*Math.sin(dl/2)*Math.sin(dl/2);
+  return 2*R*Math.asin(Math.min(1,Math.sqrt(x)));
 }
 
 // 내 제보: [{a:lat, o:lng, m:memo, s:status, t:tsText}]
@@ -68,6 +103,7 @@ function setData(lat, lon, cams){
 
 function apply(lat, lon, cams){
   if (typeof L === 'undefined' || !map) return;
+  userLat = lat; userLon = lon;
   layer.clearLayers();
   if (userMarker) { map.removeLayer(userMarker); }
   userMarker = L.circleMarker([lat, lon], {radius:8, color:'#0D47A1', weight:3, fillColor:'#42A5F5', fillOpacity:1})
@@ -90,12 +126,73 @@ function apply(lat, lon, cams){
   map.setView([lat, lon], 14);
 }
 
+// ── v0.2.1: 오토바이 수리점 ON/OFF 레이어 ──
+function setRepairEnabled(on){
+  repairEnabled = !!on;
+  var st = document.getElementById('repairStatus');
+  if (!ready) { init(); }
+  if (!repairEnabled) {
+    if (repairLayer) repairLayer.clearLayers();
+    if (st) st.style.display = 'none';
+    repairLastCenter = null;
+    return;
+  }
+  if (!st) return;
+  st.textContent = '🔧 주변 수리점 찾는 중...';
+  st.style.display = 'block';
+}
+
+function setRepairStatus(text){
+  var st = document.getElementById('repairStatus');
+  if (!st) return;
+  if (!repairEnabled || !text) { st.style.display = 'none'; return; }
+  st.textContent = text;
+  st.style.display = 'block';
+}
+
+// shops: [{a:lat, o:lon, n:name, ph:phone, ad:addr, c:cat, d:distanceMeters}]
+function setRepairShops(qLat, qLon, shops, statusText){
+  repairLastCenter = [qLat, qLon];
+  if (!ready) { init(); }
+  if (!repairEnabled) return;
+  setRepairStatus(statusText || ('🔧 주변 수리점 ' + shops.length + '곳'));
+  if (!map || !repairLayer) return;
+  repairLayer.clearLayers();
+  for (var i = 0; i < shops.length; i++) {
+    var s = shops[i];
+    var dm = s.d;
+    if (dm == null && userLat != null) dm = hav(userLat, userLon, s.a, s.o);
+    var dtxt = (dm == null) ? '' : (dm < 1000 ? Math.round(dm) + 'm' : (dm / 1000).toFixed(1) + 'km');
+    var icon = L.divIcon({className:'repair-pin', html:'<div class="pin">🔧</div>', iconSize:[28,28], iconAnchor:[14,14], popupAnchor:[0,-14]});
+    var mk = L.marker([s.a, s.o], {icon: icon, title: s.n || '수리점'});
+    var html = '<div class="repair-pop"><b>🔧 ' + escapeHtml(s.n || '수리점') + '</b><br/>'
+        + (s.c ? escapeHtml(s.c) + (dtxt ? ' · ' : '') : '')
+        + (dtxt ? '📍 ' + dtxt : '')
+        + (s.ad ? '<br/>' + escapeHtml(s.ad) : '')
+        + (s.ph ? '<br/>☎ ' + escapeHtml(s.ph) : '')
+        + '<div class="btns">';
+    if (s.ph) {
+      var tel = String(s.ph).replace(/[^0-9+]/g, '');
+      html += '<a class="tel" href="tel:' + tel + '">📞 전화 걸기</a>';
+    }
+    html += '<a class="kakao" href="https://map.kakao.com/link/to/' + encodeURIComponent(s.n || '수리점') + ',' + s.a + ',' + s.o + '">🗺 카카오 길찾기</a>';
+    html += '<a class="kakao" href="https://map.naver.com/p/search/' + encodeURIComponent(s.n || '수리점') + '">🟢 네이버지도</a>';
+    html += '<a class="geo" href="geo:' + s.a + ',' + s.o + '?q=' + s.a + ',' + s.o + '(' + encodeURIComponent(s.n || '수리점') + ')">🧭 길찾기</a>';
+    html += '</div></div>';
+    mk.bindPopup(html);
+    mk.addTo(repairLayer);
+  }
+}
+
 function escapeHtml(s){
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 window.setData = setData;
 window.setReports = setReports;
+window.setRepairEnabled = setRepairEnabled;
+window.setRepairStatus = setRepairStatus;
+window.setRepairShops = setRepairShops;
 init();
 </script>
 </body>
