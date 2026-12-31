@@ -22,7 +22,6 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
  * 📅 상세 라이더 타임라인 — 구글 타임라인 업그레이드 버전.
@@ -342,7 +341,7 @@ class TimelineActivity : Activity() {
     }
 
     private fun dur(ms: Long): String {
-        val m = (ms / 60000).roundToInt()
+        val m = (ms / 60000).toInt()
         return if (m >= 60) "${m / 60}시간 ${m % 60}분" else "${m}분"
     }
 
