@@ -47,9 +47,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v0.2.0"
-          TITLE="단속카메라 알림 v0.2.0 (후면보강·날씨·타임라인)"
-          NOTES="v0.2.0 — 서울 후면카메라 보강(88→215대), 생각대로 날씨·도로통제 연동, 상세 라이더 타임라인, 오토바이 짧은 알림 거리(20~200m), 후면카메라 제보"
+          TAG="v0.2.1"
+          TITLE="단속카메라 알림 v0.2.1 (지도 수리점 ON/OFF 레이어)"
+          NOTES="v0.2.1 — 지도 화면 🔧 오토바이 수리점 ON/OFF 레이어(기본 OFF, 상태 저장), OpenStreetMap Overpass 실시간 조회 + 서울·수도권 내장 수리점 60곳(정비·수리 15곳) 병합, 이름·거리·주소·전화·카카오/네이버/geo 길찾기"
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/rider-cam-alert-debug.apk -R "$GITHUB_REPOSITORY" --clobber
           else
