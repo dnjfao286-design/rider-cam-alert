@@ -2,6 +2,7 @@ package com.teamattack.ridercam
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -12,8 +13,12 @@ import android.view.View
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 /** Shows nearby cameras (within 4 km) on a Leaflet/OSM map: red = 후면, blue = 일반. */
@@ -43,6 +48,14 @@ class MapActivity : Activity() {
         refresh.isAllCaps = false
         refresh.setOnClickListener { feedCameras() }
         top.addView(refresh)
+
+        val report = Button(this)
+        report.text = "📍 제보"
+        report.isAllCaps = false
+        report.setTextColor(Color.WHITE)
+        report.setBackgroundColor(Color.parseColor("#F57C00"))
+        report.setOnClickListener { showReportDialog() }
+        top.addView(report)
 
         root.addView(top)
 
@@ -135,12 +148,61 @@ class MapActivity : Activity() {
             sb.append("]")
             val finalN = n
             val js = "window.setData($lat,$lon,$sb)"
+            val rjs = reportsJs()
             runOnUiThread {
                 if (!isFinishing) {
                     web.evaluateJavascript(js, null)
-                    info.text = "$baseMsg · ${finalN}대 표시"
+                    web.evaluateJavascript(rjs, null)
+                    info.text = "$baseMsg · ${finalN}대 표시 · 내 제보 ${Reports.pendingCount(this) + Reports.uploadedCount(this)}건"
                 }
             }
         }.start()
+    }
+
+    private fun reportsJs(): String {
+        val fmt = SimpleDateFormat("MM/dd HH:mm", Locale.KOREA)
+        val list = Reports.all(this)
+        val sb = StringBuilder("window.setReports([")
+        for (i in list.indices) {
+            val r = list[i]
+            if (i > 0) sb.append(",")
+            sb.append("{\"a\":").append(String.format(Locale.US, "%.6f", r.lat))
+            sb.append(",\"o\":").append(String.format(Locale.US, "%.6f", r.lng))
+            sb.append(",\"m\":\"").append(jsEscape(r.memo)).append("\"")
+            sb.append(",\"s\":\"").append(r.status).append("\"")
+            sb.append(",\"t\":\"").append(jsEscape(fmt.format(Date(r.ts)))).append("\"}")
+        }
+        sb.append("])")
+        return sb.toString()
+    }
+
+    private fun showReportDialog() {
+        val here = currentLocation()
+        if (here == null) {
+            Toast.makeText(this, "위치를 알 수 없어요. 위치 권한을 허용해 주세요", Toast.LENGTH_LONG).show()
+            return
+        }
+        val edit = EditText(this)
+        edit.hint = "한 줄 메모 (예: 여기 후면 단속 시작됨)"
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(20), dp(8), dp(20), dp(4))
+        box.addView(edit)
+        AlertDialog.Builder(this)
+            .setTitle("📍 후면카메라 제보")
+            .setMessage("현재 위치를 후면 단속카메라 제보로 저장할까요? 주행 중에는 멈춘 뒤 눌러 주세요.")
+            .setView(box)
+            .setNegativeButton("취소", null)
+            .setPositiveButton("제보하기") { _, _ ->
+                val fix = AlertService.lastFix
+                val acc = if (fix != null && fix.hasAccuracy()) fix.accuracy else 0f
+                val bearing = if (fix != null && fix.hasBearing()) fix.bearing.toDouble() else 0.0
+                val speed = if (fix != null && fix.hasSpeed()) fix.speed else 0f
+                val id = Reports.add(applicationContext, here.first, here.second, acc, bearing, speed, edit.text.toString().trim())
+                if (id > 0) Toast.makeText(this, "제보 저장됨 · 대기 ${Reports.pendingCount(this)}건", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this, "제보 저장 실패", Toast.LENGTH_SHORT).show()
+                feedCameras()
+            }
+            .show()
     }
 }

@@ -48,15 +48,20 @@ data class AlertResult(
 /**
  * Decides when to announce a camera.
  *  - 저속/정차(10.8km/h 미만)에는 알림하지 않는다.
- *  - 알림한 카메라는 가까운 다른 카메라(60m 이내)까지 함께 "알림됨" 처리해 한 교차로에서 중복 안내를 막는다.
- *  - 알림 거리 + 80m 밖으로 벗어나면 다시 알림 가능 상태로 되돌린다(이탈 후 재알림).
+ *  - v0.2: 오토바이용 짧은 거리(기본 30m, 옵션 20/30/50/100/150/200m).
+ *    가까운 카메라는 같은 교차로 군집(짧은 거리에서는 20m, 그 외 60m)으로 함께 "알림됨" 처리.
+ *  - 알림 거리 + 40m 밖으로 벗어나면 다시 알림 가능 상태로 되돌린다(짧은 거리에 비례한 재무장).
  *  - 진행 방향(heading)이 있을 때는 뒤쪽 카메라를 건너뛴다. heading이 없으면 거리 기반으로만 판단한다.
+ *  - 내가 제보한 후면카메라(로컬 SQLite)도 같은 규칙으로 안내한다.
  */
 object AlertEngine {
     const val MIN_SPEED_MPS = 3.0          // ~10.8 km/h
     private const val COOLDOWN_MS = 15000L  // 같은 카메라 최소 재알림 간격
     private const val CLUSTER_M = 60.0      // 같은 교차로 묶음
+    private const val CLUSTER_SHORT_M = 20.0
+    private const val REARM_MARGIN_M = 40.0
     private const val AHEAD_LIMIT_DEG = 100.0
+    private const val REPORT_BASE_ID = 1_000_000
 
     private val alerted = HashSet<Int>()
     private val lastAlertMs = HashMap<Int, Long>()
@@ -77,21 +82,19 @@ object AlertEngine {
         generalOn: Boolean
     ): AlertResult? {
         if (!rearOn && !generalOn) return null
-        val radius = threshold + 120.0
-        val resetDist = threshold + 80.0
+        val radius = threshold + 80.0
+        val resetDist = threshold + REARM_MARGIN_M
+        val clusterM = if (threshold <= 50) CLUSTER_SHORT_M else CLUSTER_M
         val ids = CameraStore.query(lat, lon, radius)
+        val moving = speedMps >= MIN_SPEED_MPS
 
-        // 거리 계산 + 이탈한 카메라 상태 초기화
-        val dists = DoubleArray(ids.size)
         var bestIdx = -1
         var bestDist = Double.MAX_VALUE
-        val moving = speedMps >= MIN_SPEED_MPS
 
         for (k in ids.indices) {
             val i = ids[k]
             val cam = CameraStore.get(i)
             val d = Geo.distance(lat, lon, cam.lat, cam.lon)
-            dists[k] = d
             if (d > resetDist) {
                 alerted.remove(i)
                 lastAlertMs.remove(i)
@@ -120,12 +123,12 @@ object AlertEngine {
         if (last != null && nowMs - last < COOLDOWN_MS) return null
 
         val bestCam = CameraStore.get(bestIdx)
-        // 같은 교차로 군집(60m 이내)은 함께 알림됨 처리
-        alertLoop@ for (k in ids.indices) {
+        // 같은 교차로 군집은 함께 알림됨 처리
+        for (k in ids.indices) {
             val i = ids[k]
             if (i == bestIdx) continue
             val c = CameraStore.get(i)
-            if (Geo.distance(bestCam.lat, bestCam.lon, c.lat, c.lon) <= CLUSTER_M) {
+            if (Geo.distance(bestCam.lat, bestCam.lon, c.lat, c.lon) <= clusterM) {
                 alerted.add(i)
             }
         }
@@ -136,20 +139,66 @@ object AlertEngine {
         return AlertResult(bestIdx, distM, bestCam.rear, messageFor(bestCam, distM))
     }
 
+    /** 라이더가 직접 제보한 후면카메라(로컬 SQLite) — 실제 후면 단속이므로 후면으로 안내. */
+    fun evaluateReported(
+        nowMs: Long,
+        lat: Double,
+        lon: Double,
+        heading: Double?,
+        speedMps: Float,
+        threshold: Int,
+        pts: List<ExtraPoint>
+    ): AlertResult? {
+        if (pts.isEmpty() || speedMps < MIN_SPEED_MPS) return null
+        val resetDist = threshold + REARM_MARGIN_M
+        var best = -1
+        var bestDist = Double.MAX_VALUE
+        for (k in pts.indices) {
+            val id = REPORT_BASE_ID + k
+            val d = Geo.distance(lat, lon, pts[k].lat, pts[k].lon)
+            if (d > resetDist) {
+                alerted.remove(id)
+                lastAlertMs.remove(id)
+                continue
+            }
+            if (d > threshold) continue
+            if (alerted.contains(id)) continue
+            if (heading != null) {
+                val brg = Geo.bearing(lat, lon, pts[k].lat, pts[k].lon)
+                if (Geo.angleDiff(brg, heading) > AHEAD_LIMIT_DEG) continue
+            }
+            if (d < bestDist) {
+                bestDist = d
+                best = id
+            }
+        }
+        if (best < 0) return null
+        val last = lastAlertMs[best]
+        if (last != null && nowMs - last < COOLDOWN_MS) return null
+        alerted.add(best)
+        lastAlertMs[best] = nowMs
+        val distM = bestDist.toInt().coerceAtLeast(1)
+        val dd = (((distM + 5) / 10) * 10).coerceAtLeast(10)
+        return AlertResult(best, distM, true, "전방 ${dd}미터 후면 단속")
+    }
+
+    /** 짧고 빠른 라이더용 멘트 (예: "전방 30미터 후면 단속"). */
     fun messageFor(cam: Camera, distMeters: Int): String {
         val d = (((distMeters + 5) / 10) * 10).coerceAtLeast(10)
         return if (cam.rear) {
-            "전방 ${d}미터 후면 단속 카메라입니다."
+            "전방 ${d}미터 후면 단속"
         } else when (cam.type) {
-            1 -> "전방 ${d}미터 과속 단속 카메라입니다." + speedTail(cam)
-            2 -> "전방 ${d}미터 신호 단속 카메라입니다."
-            3 -> "전방 ${d}미터 신호 과속 단속 카메라입니다." + speedTail(cam)
-            4 -> "전방 ${d}미터 통행위반 단속 카메라입니다."
-            5 -> "전방 ${d}미터 구간단속 카메라입니다." + speedTail(cam)
-            else -> "전방 ${d}미터 단속 카메라입니다."
+            1 -> "전방 ${d}미터 과속 단속" + speedTail(cam)
+            2 -> "전방 ${d}미터 신호 단속"
+            3 -> "전방 ${d}미터 신호 과속 단속" + speedTail(cam)
+            4 -> "전방 ${d}미터 통행위반 단속"
+            5 -> "전방 ${d}미터 구간단속" + speedTail(cam)
+            else -> "전방 ${d}미터 단속카메라"
         }
     }
 
     private fun speedTail(cam: Camera): String =
-        if (cam.speed > 0) " 제한속도 ${cam.speed}킬로미터입니다." else ""
+        if (cam.speed > 0) " 제한 ${cam.speed}킬로" else ""
+
+    data class ExtraPoint(val lat: Double, val lon: Double)
 }

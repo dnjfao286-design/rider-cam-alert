@@ -51,6 +51,16 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val weatherHandler = Handler(Looper.getMainLooper())
+    private val weatherRunnable = object : Runnable {
+        override fun run() {
+            try {
+                if (Prefs.weatherAlertOn(applicationContext)) WeatherMonitor.checkAsync(applicationContext)
+            } catch (_: Exception) {
+            }
+            weatherHandler.postDelayed(this, 30 * 60 * 1000L)
+        }
+    }
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingSpeech: String? = null
@@ -105,6 +115,12 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
             storeReady = true
             mainHandler.post { startLocationUpdatesIfPossible() }
         }.start()
+        weatherHandler.removeCallbacks(weatherRunnable)
+        weatherHandler.postDelayed(weatherRunnable, 10000L)
+    }
+
+    private fun stopWeatherLoop() {
+        weatherHandler.removeCallbacks(weatherRunnable)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -142,6 +158,7 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         stopLocationUpdates()
+        stopWeatherLoop()
         try {
             tts?.shutdown()
         } catch (_: Exception) {
@@ -253,23 +270,54 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
         }
         if (speed < 1.0f) heading = null
 
-        if (!storeReady || CameraStore.count == 0) return
+        // v0.2 상세 타임라인: 위치 수신 시 로컬 SQLite에 기록 + 체류(대기) 감지
+        try {
+            Timeline.onFix(applicationContext, location, speed)
+        } catch (_: Exception) {
+        }
+
         if (paused) return
 
         val threshold = Prefs.distance(this)
-        val res = AlertEngine.evaluate(
-            System.currentTimeMillis(),
-            location.latitude,
-            location.longitude,
-            heading,
-            speed,
-            threshold,
-            Prefs.rearOn(this),
-            Prefs.generalOn(this)
-        )
-        if (res != null) {
-            speak(res.message)
-            showAlertNotification(res.message)
+        var announced = false
+        if (storeReady && CameraStore.count > 0) {
+            val res = AlertEngine.evaluate(
+                System.currentTimeMillis(),
+                location.latitude,
+                location.longitude,
+                heading,
+                speed,
+                threshold,
+                Prefs.rearOn(this),
+                Prefs.generalOn(this)
+            )
+            if (res != null) {
+                speak(res.message)
+                showAlertNotification(res.message)
+                announced = true
+            }
+        }
+        // 라이더가 직접 제보한 후면카메라도 같은 규칙으로 안내
+        if (!announced && Prefs.reportsRearOn(this)) {
+            try {
+                val pts = Reports.rearPoints(applicationContext)
+                if (pts.isNotEmpty()) {
+                    val rr = AlertEngine.evaluateReported(
+                        System.currentTimeMillis(),
+                        location.latitude,
+                        location.longitude,
+                        heading,
+                        speed,
+                        threshold,
+                        pts
+                    )
+                    if (rr != null) {
+                        speak(rr.message)
+                        showAlertNotification(rr.message)
+                    }
+                }
+            } catch (_: Exception) {
+            }
         }
         if (summaryText() != lastNotifText) refreshForegroundNotification()
     }
@@ -361,6 +409,7 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
 
     private fun stopEverything() {
         stopLocationUpdates()
+        stopWeatherLoop()
         Prefs.setRunning(this, false)
         Prefs.setPaused(this, false)
         isRunning = false

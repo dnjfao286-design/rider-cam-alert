@@ -8,10 +8,21 @@ object Prefs {
 
     fun rearOn(c: Context): Boolean = sp(c).getBoolean("rear_on", true)
     fun generalOn(c: Context): Boolean = sp(c).getBoolean("general_on", true)
-    fun distance(c: Context): Int = sp(c).getInt("distance_m", 200)
+    fun distance(c: Context): Int = sp(c).getInt("distance_m", 30)
     fun volume(c: Context): Int = sp(c).getInt("volume", 100)
     fun running(c: Context): Boolean = sp(c).getBoolean("running", false)
     fun paused(c: Context): Boolean = sp(c).getBoolean("paused", false)
+
+    // v0.2 — 날씨·통제 알림 / 타임라인 / 제보
+    fun weatherAlertOn(c: Context): Boolean = sp(c).getBoolean("weather_alert_on", true)
+    fun timelineOn(c: Context): Boolean = sp(c).getBoolean("timeline_on", true)
+    fun dwellMin(c: Context): Int = sp(c).getInt("dwell_min", 5)
+    fun reportsRearOn(c: Context): Boolean = sp(c).getBoolean("reports_rear_on", true)
+
+    fun lastWeatherCheck(c: Context): Long = sp(c).getLong("last_weather_check", 0L)
+    fun weatherSnapshot(c: Context): String = sp(c).getString("weather_snapshot", "") ?: ""
+    fun seenChangeIds(c: Context): String = sp(c).getString("seen_change_ids", "") ?: ""
+    fun seenTrafficIds(c: Context): String = sp(c).getString("seen_traffic_ids", "") ?: ""
 
     fun setRearOn(c: Context, v: Boolean) { sp(c).edit().putBoolean("rear_on", v).apply() }
     fun setGeneralOn(c: Context, v: Boolean) { sp(c).edit().putBoolean("general_on", v).apply() }
@@ -19,6 +30,14 @@ object Prefs {
     fun setVolume(c: Context, v: Int) { sp(c).edit().putInt("volume", v.coerceIn(0, 100)).apply() }
     fun setRunning(c: Context, v: Boolean) { sp(c).edit().putBoolean("running", v).apply() }
     fun setPaused(c: Context, v: Boolean) { sp(c).edit().putBoolean("paused", v).apply() }
+    fun setWeatherAlertOn(c: Context, v: Boolean) { sp(c).edit().putBoolean("weather_alert_on", v).apply() }
+    fun setTimelineOn(c: Context, v: Boolean) { sp(c).edit().putBoolean("timeline_on", v).apply() }
+    fun setDwellMin(c: Context, v: Int) { sp(c).edit().putInt("dwell_min", v).apply() }
+    fun setReportsRearOn(c: Context, v: Boolean) { sp(c).edit().putBoolean("reports_rear_on", v).apply() }
+    fun setLastWeatherCheck(c: Context, v: Long) { sp(c).edit().putLong("last_weather_check", v).apply() }
+    fun setWeatherSnapshot(c: Context, v: String) { sp(c).edit().putString("weather_snapshot", v).apply() }
+    fun setSeenChangeIds(c: Context, v: String) { sp(c).edit().putString("seen_change_ids", v).apply() }
+    fun setSeenTrafficIds(c: Context, v: String) { sp(c).edit().putString("seen_traffic_ids", v).apply() }
 
     private fun sp(c: Context) = c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 }
