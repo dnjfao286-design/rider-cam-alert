@@ -100,7 +100,8 @@ object WeatherMonitor {
             cur[time] = if (isP) o.optString("weatherKind") else "dry"
         }
         val prevRaw = Prefs.weatherSnapshot(c)
-        if (prevRaw.isEmpty()) {
+        val firstRun = prevRaw.isEmpty()
+        if (firstRun) {
             val firstP = cur.entries.firstOrNull { it.value == "rain" || it.value == "snow" }
             if (firstP != null) {
                 val kd = if (firstP.value == "snow") "눈" else "비"
@@ -154,7 +155,8 @@ object WeatherMonitor {
                 seenCh.add(id)
                 if (newest == null) newest = o
             }
-            if (newest != null) {
+            // 첫 실행에는 과거 변경 로그를 알리지 않고 "이미 본 것"으로만 저장한다
+            if (newest != null && !firstRun) {
                 val m = newest.optString("message")
                 if (m.isNotEmpty()) msgs.add(Pair(KEY_CHANGE, "🔄 예보 변경 — $m"))
             }
