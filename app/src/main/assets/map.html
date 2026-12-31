@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0"/>
+<title>주변 단속카메라</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+html,body,#map{height:100%;margin:0;padding:0;background:#eef0f2;font-family:sans-serif}
+.legend{position:absolute;left:10px;bottom:16px;z-index:1000;background:rgba(255,255,255,.94);padding:8px 10px;border-radius:10px;font-size:12px;line-height:1.6;box-shadow:0 1px 6px rgba(0,0,0,.2)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+#err{position:absolute;top:10px;left:10px;right:10px;z-index:1001;background:#fff3cd;border:1px solid #ffe08a;padding:8px 10px;border-radius:8px;font-size:13px;display:none}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="legend">
+  <div><span class="dot" style="background:#E53935"></span>후면 단속 카메라</div>
+  <div><span class="dot" style="background:#1E88E5"></span>일반 단속 (신호·과속·구간 등)</div>
+</div>
+<div id="err">지도(Leaflet/OpenStreetMap)를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+var map, userMarker, layer, ready = false, pending = null;
+var TYPES = {1:'과속 단속', 2:'신호 단속', 3:'신호+과속 단속', 4:'통행위반 단속', 5:'구간단속', 6:'기타 단속'};
+
+function init(){
+  if (typeof L === 'undefined') {
+    document.getElementById('err').style.display = 'block';
+    return;
+  }
+  if (map) return;
+  map = L.map('map', {zoomControl:true, preferCanvas:true}).setView([37.5048, 127.0901], 14);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'&copy; OpenStreetMap'}).addTo(map);
+  layer = L.layerGroup().addTo(map);
+  ready = true;
+  if (pending) { var p = pending; pending = null; apply(p.lat, p.lon, p.cams); }
+}
+
+function setData(lat, lon, cams){
+  if (!ready) { pending = {lat:lat, lon:lon, cams:cams}; init(); return; }
+  apply(lat, lon, cams);
+}
+
+function apply(lat, lon, cams){
+  if (typeof L === 'undefined' || !map) return;
+  layer.clearLayers();
+  if (userMarker) { map.removeLayer(userMarker); }
+  userMarker = L.circleMarker([lat, lon], {radius:8, color:'#0D47A1', weight:3, fillColor:'#42A5F5', fillOpacity:1})
+      .addTo(map).bindPopup('내 위치');
+  for (var i = 0; i < cams.length; i++) {
+    var c = cams[i];
+    var m = L.circleMarker([c.a, c.o], {
+      radius: c.r ? 8 : 6,
+      color: c.r ? '#B71C1C' : '#0D47A1',
+      weight: 2,
+      fillColor: c.r ? '#E53935' : '#1E88E5',
+      fillOpacity: 0.85
+    });
+    var html = '<b>' + escapeHtml(c.n || '(이름 없음)') + '</b><br/>'
+        + (c.r ? '후면 단속 카메라' : (TYPES[c.t] || '단속 카메라'))
+        + (c.s ? '<br/>제한속도 ' + c.s + 'km/h' : '');
+    m.bindPopup(html);
+    m.addTo(layer);
+  }
+  map.setView([lat, lon], 14);
+}
+
+function escapeHtml(s){
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+window.setData = setData;
+init();
+</script>
+</body>
+</html>
