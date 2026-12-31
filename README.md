@@ -1,4 +1,4 @@
-# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.2.0
+# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.2.1
 
 배달 라이더용 **후면·전체 단속카메라 음성 알림 + 날씨·통제 + 상세 타임라인 + 후면카메라 제보** 안드로이드 앱
 (순수 Kotlin, AndroidX 없음). 플레이스토어 등록 없이 GitHub Actions에서 APK를 만들어 바로 설치합니다.
@@ -6,6 +6,16 @@
 ## 다운로드 (최신 APK)
 - GitHub Release: `https://github.com/dnjfao286-design/rider-cam-alert/releases/latest/download/rider-cam-alert-debug.apk`
 - Actions 빌드 Artifact: `Build APK` 워크플로 실행 결과의 `rider-cam-alert-debug-apk`
+
+## v0.2.1에서 새로 추가된 것 — 지도 🔧 오토바이 수리점 ON/OFF 레이어
+- 지도 화면 상단 **`🔧 수리점 OFF/ON` 토글 버튼**(기본 OFF, SharedPreferences에 상태 저장 → 다음 실행에도 유지)
+- ON 하면 현재 위치(또는 지도 중심) 반경 **4.5km**의 오토바이 수리점을 표시:
+  - **실시간 OpenStreetMap Overpass API** 조회 (`shop=motorcycle_repair`, `shop=motorcycle`, `craft=motorcycle_repair`) — 전국 어디서든 동작
+  - **내장 데이터** `assets/repair_shops.tsv` 60곳 (서울·수도권 Overpass 1회 조회분, 정비·수리 15곳 + 오토바이 매장 45곳, 2026-12-31 OSM 기준) → 오프라인·혼잡 시에도 표시
+  - 내장+실시간 결과를 **30m 이내 중복 제거**해 병합
+- 마커: 🔧 핀, 팝업에 **이름 · 분류(정비·수리/오토바이 매장) · 현재 위치 기준 거리 · 주소 · 전화번호**(데이터 있는 경우만), **📞 전화 걸기(tel:)**, **🗺 카카오 길찾기**, **🟢 네이버지도**, **🧭 geo: 길찾기**
+- 상태 안내: `🔧 주변 수리점 찾는 중...` → `🔧 주변 수리점 N곳` / `이 근처에 등록된 수리점이 없어요 (지도 이동 후 다시 시도)` / `🔧 오프라인 · 내장 수리점 N곳 표시`
+- 지도를 1.5km 이상 이동하면 그 중심으로 자동 재조회(15초 쿨다운)
 
 ## v0.2.0에서 새로 추가된 것
 1. **후면카메라 데이터 대폭 보강 (서울·송파구)**
@@ -47,7 +57,8 @@
 - `Weather.kt` — weather-api 클라이언트 · 변화 감시 · 알림 · `WeatherActivity`
 - `Data.kt` — 로컬 SQLite(track_points · stays · camera_reports) · 타임라인/체류 감지 · 제보 큐
 - `TimelineActivity.kt` + `assets/timeline.html` — 타임라인 화면(Leaflet)
-- `MapActivity.kt` + `assets/map.html` — 주변 카메라 + 내 제보 핀
+- `MapActivity.kt` + `assets/map.html` — 주변 카메라 + 내 제보 핀 + 🔧 수리점 ON/OFF 레이어
+- `assets/repair_shops.tsv` — 내장 오토바이 수리점 60곳 (lat, lon, name, phone, addr, cat, osmid; OSM Overpass 2026-12-31 조회)
 - `CameraStore.kt` · `Prefs.kt`
 
 ## 빌드
