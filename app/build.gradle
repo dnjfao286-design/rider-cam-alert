@@ -11,8 +11,8 @@ android {
         applicationId "com.teamattack.ridercam"
         minSdk 26
         targetSdk 34
-        versionCode 3
-        versionName "0.2.1"
+        versionCode 4
+        versionName "0.2.2"
     }
 
     buildTypes {
@@ -32,8 +32,13 @@ android {
     kotlinOptions {
         jvmTarget = '17'
     }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
 }
 
 dependencies {
     // Pure Android framework (no AndroidX) keeps the cloud build light and stable.
+    testImplementation 'junit:junit:4.13.2'
 }
