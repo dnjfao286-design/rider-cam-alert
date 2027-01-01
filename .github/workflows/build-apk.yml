@@ -30,7 +30,7 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Unit tests (direction rule v0.2.2 + shared priority v0.2.3)
+      - name: Unit tests (direction rule v0.2.2 + shared priority v0.2.3 + bearing v0.2.4)
         run: gradle testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee test.log
 
       - name: Build debug APK
@@ -70,9 +70,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v0.2.3"
-          TITLE="단속카메라 알림 v0.2.3 (직관적 화살표 핀·공유 카메라 우선·방향 필수 제보·지도 30초 자동 새로고침)"
-          NOTES="v0.2.3 — 공유 카메라 방향 핀을 ▲ 삼각형에서 위쪽(북)을 가리키는 굵은 한 방향 SVG 화살표(34px·회전)로 교체, 같은 지점(45m 내)에 활성 공유 카메라가 있으면 내장 카메라 중복 알림·마커 숨김(배명사거리 287° 잠실 방향 공유 카메라가 양방향 내장 카메라를 대체), 공유 카메라 추가·수정은 방향(0~359°) 필수(양방향 선택 제거, 비어 있으면 저장 차단·안내, 8방위 버튼 + 현재 진행 방향 버튼 + 각도 입력), 지도 화면이 열려 있는 동안 30초마다 공유 카메라 자동 새로고침(onResume 시작 / onPause·onDestroy 정지), 공유 우선 규칙 단위 테스트 SharedPriorityTest 추가"
+          TAG="v0.2.4"
+          TITLE="단속카메라 알림 v0.2.4 (지도에서 찍는 2단계 위치·방향 수정 · 통화 중 진동 안내)"
+          NOTES="v0.2.4 — 지도에서 직접 찍는 2단계 위치·방향 선택기 도입(＋ 카메라 추가 / 📍 현재 위치에 추가 / 길게 누르기 / ✏ 수정 모두 같은 흐름: 1단계 큰 미리보기 핀 드래그·지도 탭·5m 미세 이동 → 2단계 단속 방향 쪽 지도 탭(핀→탭 방위각·점선·회전 화살표·각도 표시) 또는 ↔ 양방향 버튼 → 3단계 저장 확인 시트(구분·메모·작성자) 후 즉시 저장·지도 갱신, 방향 미선택 시 저장 차단 안내), 안내 음성을 내비게이션 안내 오디오 속성으로 재생(KEY_PARAM_STREAM 제거) + AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK 일시적 오디오 포커스 획득·반납(onDone/onError·15초 타임아웃), 통화 중(MODE_IN_CALL·MODE_IN_COMMUNICATION)에는 구분되는 진동 패턴으로 보조 알림(VIBRATE 권한 추가), 순수 JVM 테스트 BearingUtilTest(북 0°·동 90°·남 180°·서 270°·배명사거리→삼전역 287°) 추가"
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/rider-cam-alert-debug.apk -R "$GITHUB_REPOSITORY" --clobber
             gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --title "$TITLE" --notes "$NOTES"
