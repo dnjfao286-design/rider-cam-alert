@@ -1,4 +1,4 @@
-# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.2.5
+# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.2.6
 
 배달 라이더용 **후면 단속카메라 전용 음성 알림 + 내비처럼 따라오는 실시간 지도 + 통합 설정 화면 + 날씨·통제 + 상세 타임라인 + 후면카메라 제보 + 실시간 공유(방향별)** 안드로이드 앱
 (순수 Kotlin, AndroidX 없음). 플레이스토어 등록 없이 GitHub Actions에서 APK를 만들어 바로 설치합니다.
@@ -6,6 +6,26 @@
 ## 다운로드 (최신 APK)
 - GitHub Release: `https://github.com/dnjfao286-design/rider-cam-alert/releases/latest/download/rider-cam-alert-debug.apk`
 - Actions 빌드 Artifact: `Build APK` 워크플로 실행 결과의 `rider-cam-alert-debug-apk`
+
+## v0.2.6에서 새로 추가된 것 — 지도에서 어느 내장 후면 카메라든 바로 위치·방향 수정(공유 등록)
+
+### 1. 내장 후면 카메라 팝업에 [✏ 위치·방향 수정 (공유 등록)] 버튼 (`map.html` + `MapActivity.kt`)
+- 지도의 빨간 점(내장 후면 카메라, `rear == 1`)을 탭하면 열리는 팝업에 **`✏ 위치·방향 수정 (공유 등록)`** 버튼을 추가 — 지금 그 카메라에 가지 않아도 멀리서 바로 좌표를 찍어 수정할 수 있다
+- 버튼을 누르면 그 내장 카메라의 **정확한 좌표(`lat, lng`)** 에서 기존 2단계 지도 선택기가 시작된다(`mode = "add"`, 새 공유 후면 카메라로 등록)
+  - `startPick` 이 자동 추적을 잠시 멈추므로(`followBeforePick`) 먼 곳의 카메라라도 **지도가 그 자리에 머문 채로** 핀 드래그·지도 탭·`↑↓←→ 5m` 미세 이동 → 2단계 방향 탭 또는 `↔ 양방향` → `저장하기`
+  - 카메라가 지금 줌보다 멀리 있으면 그 카메라를 줌 17로 비춰 미세 조정하기 쉽게 한다
+- **위치 메모 자동 입력**: 저장 확인 시트의 위치 메모가 그 내장 카메라 이름의 깔끔한 라벨로 미리 채워진다. 예: `훼미리주유소 앞(문정동  광평교교차로→가락시장역교차로)` → `훼미리주유소 앞`
+- **대체 안내 한 줄**: 팝업·선택기 1/2단계·저장 시트에 `저장하면 기존 빨간 점이 이 위치·방향으로 대체됩니다 (45m 내)` 를 작게 표시
+
+### 2. 저장 후에도 수정한 자리에 머문다 (`endPicker(keepPaused)` + `focusSaved`)
+- 내장 카메라를 수정했거나(또는 현재 내 위치에서 100m 넘게 먼 곳을 저장했으면) `endPicker(true)` 로 자동 추적을 **꺼 둔 채** 그 카메라 자리(`focusSaved(lat, lng)`, 줌 ≥ 17)로 시점을 맞춘다 → 저장하자마자 새 화살표 핀이 대체된 모습과 45m 내 빨간 점 숨김을 그 자리에서 확인
+- **◎ FAB** 를 누르면 언제든 내 위치로 복귀하고 자동 추적을 다시 켠다. 가까운 곳에서 추가·수정한 경우는 v0.2.5처럼 `followBeforePick` 으로 원래 추적 상태 복귀
+- 지도 **길게 누르기**(`contextmenu`)는 먼 곳에서도 새 공유 후면 카메라를 바로 등록하는 기존 흐름 그대로 유지
+- 45m 내 공유 후면 카메라가 생기면 지도 빨간 점은 숨겨지고(map `renderBuiltin`/`nearShared`), 알림 엔진(`AlertEngine.SHARED_SUPPRESS_RADIUS_M = 45.0`)이 내장 카메라 알림을 공유 카메라로 대체 — 기존 단위 테스트(`DirectionRuleTest` · `SharedPriorityTest` · `BearingUtilTest`) 무수정 통과
+
+### 3. 버전·검증
+- `app/build.gradle`: `versionCode 8` / `versionName "0.2.6"` (홈 부제·설정 화면 표시도 v0.2.6)
+- v0.2.5 구조 무수정 유지: 후면 전용 · 내비처럼 따라오는 파란 점 지도 · 통합 설정 화면 · 2단계 지도 선택기 · 통화 중 진동·내비 TTS · 30초 자동 새로고침 · 45m 공유 우선
 
 ## v0.2.5에서 새로 추가된 것 — 후면 전용 · 내비처럼 따라오는 실시간 지도 · 통합 설정 화면
 
@@ -178,7 +198,7 @@
 - `Weather.kt` — weather-api 클라이언트 · 변화 감시 · 알림 · `WeatherActivity`
 - `Data.kt` — 로컬 SQLite(track_points · stays · camera_reports) · 타임라인/체류 감지 · 제보 큐
 - `TimelineActivity.kt` + `assets/timeline.html` — 타임라인 화면(Leaflet)
-- `MapActivity.kt` + `assets/map.html` — v0.2.5 전체 화면 후면 전용 지도(파란 내 위치 점·헤일로·방향 화살표 · 자동 추적 followMe · 드래그 시 일시정지 · ◎ FAB · ⚙/＋ FAB · 1.5km 이동 시 자동 재조회) + v0.2.4 지도 2단계 위치·방향 선택기 + 공유 후면 핀(45m 내 내장 억제) + 내 제보 핀 + 🔧 수리점 레이어
+- `MapActivity.kt` + `assets/map.html` — v0.2.6 지도에서 내장 후면 카메라 팝업 [✏ 위치·방향 수정 (공유 등록)](그 카메라 좌표에서 2단계 선택기 시작 · 위치 메모 라벨 자동 입력 · 저장 후 그 자리에 머무는 `endPicker(true)`/`focusSaved` · ◎ FAB 로 내 위치 복귀) + v0.2.5 전체 화면 후면 전용 지도(파란 내 위치 점·헤일로·방향 화살표 · 자동 추적 followMe · 드래그 시 일시정지 · ◎ FAB · ⚙/＋ FAB · 1.5km 이동 시 자동 재조회) + v0.2.4 지도 2단계 위치·방향 선택기 + 공유 후면 핀(45m 내 내장 억제) + 내 제보 핀 + 🔧 수리점 레이어
 - `BearingUtil.kt` — v0.2.4 핀 → 탭 지점 방위각(0~359° 정수) 순수 JVM 계산
 - `assets/repair_shops.tsv` — 내장 오토바이 수리점 60곳 (lat, lon, name, phone, addr, cat, osmid; OSM Overpass 2026-12-31 조회)
 - `CameraStore.kt` · `Prefs.kt`
@@ -187,4 +207,4 @@
 - `app/src/test/java/.../BearingUtilTest.kt` — v0.2.4 지도 방향 선택기 방위각(북·동·남·서·배명사거리→삼전역 287°) 단위 테스트
 
 ## 빌드
-- GitHub Actions `.github/workflows/build-apk.yml` — JDK 17 + Gradle 8.9 + AGP 8.7.2 + Kotlin 2.0.21, `gradle testDebugUnitTest`(방향 판정 + 공유 우선 + 방위각 테스트) → `gradle assembleDebug` → Artifact + Release `v0.2.5`
+- GitHub Actions `.github/workflows/build-apk.yml` — JDK 17 + Gradle 8.9 + AGP 8.7.2 + Kotlin 2.0.21, `gradle testDebugUnitTest`(방향 판정 + 공유 우선 + 방위각 테스트) → `gradle assembleDebug` → Artifact + Release `v0.2.6`
