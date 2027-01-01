@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0"/>
 <title>후면 단속카메라</title>
 <!-- v0.3.0 — 지도 엔진을 Leaflet/OpenStreetMap → Kakao Maps JavaScript SDK v2 로 전환.
+     v0.3.2 — 카메라 핀: 화살표 대신 얇은 선 라인 카메라 아이콘(흰 원 배지 + 색 테두리 + 같은 색 라인 카메라).
+     카메라 탭 시: 무료 OSRM 공개 API(router.project-osrm.org)로 도로 중심선을 따라 붙는 방향선 + 끝점 접선 화살표(실패 시 v0.3.1 직선 폴백, 인메모리 캐시).
      WebView 는 MapActivity 에서 loadDataWithBaseURL("https://appassets.androidplatform.net/", …) 로 이 문서를 띄운다
      (등록된 JS SDK 도메인이라 카카오 타일·SDK 가 401 없이 정상 로드됨). -->
 <style>
@@ -21,6 +23,9 @@ html,body{height:100%;margin:0;padding:0;background:#eef0f2;font-family:sans-ser
 .legend-head .lg-close{border:none;background:#EEF1F4;border-radius:8px;padding:3px 7px;font-size:10px;font-weight:bold;color:#555;line-height:1.2}
 .legend .lrow{white-space:nowrap}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:middle}
+/* v0.3.2 — 범례의 미니 라인 카메라 배지(실제 지도 핀과 같은 모양) */
+.lg-ico{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:50%;background:#fff;border:1.3px solid #7B1FA2;box-sizing:border-box;margin-right:4px;vertical-align:middle}
+.lg-ico svg{display:block;width:9px;height:9px}
 #err{position:absolute;top:60px;left:10px;right:10px;z-index:1001;background:#fff3cd;border:1px solid #ffe08a;padding:8px 10px;border-radius:8px;font-size:13px;display:none}
 #repairStatus{position:absolute;top:58px;left:50%;transform:translateX(-50%);z-index:1002;background:rgba(27,94,32,.95);color:#fff;padding:7px 14px;border-radius:18px;font-size:13px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,.25);white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis;display:none}
 /* v0.2.5 — 미니멀 플로팅 오버레이: 상단 뒤로/제목 pill + 오른쪽 아래 ⚙ · ＋ · ◎ FAB */
@@ -48,25 +53,31 @@ html[data-z="far"] .me-halo{width:18px;height:18px;margin:-9px 0 0 -9px}
 html[data-z="far"] .me-arrow{width:22px;height:22px;margin:-11px 0 0 -11px}
 html[data-z="far"] .me-arrow svg{width:22px;height:22px}
 html[data-z="far"] .me-dot{width:10px;height:10px;margin:-5px 0 0 -5px;border-width:1.5px}
-/* v0.3.1 — Kakao CustomOverlay 마커: 줌 레벨(html[data-z])에 따라 크기를 바꾼다.
-   가까이(near, level<=3): 미니 카메라 핀 24px / 중간(mid, 4~6): 18px / 멀리(far, >=7): 10px 심플한 점 */
+/* v0.3.2 — Kakao CustomOverlay 마커: 줌 레벨(html[data-z])에 따라 크기를 바꾼다.
+   카메라 핀은 화살표 대신 얇은 선 라인 카메라 아이콘(흰 원 배지 + 색 테두리 + 같은 색 라인 카메라).
+   가까이(near, level<=3): 26/24px 라인 카메라 아이콘 / 중간(mid, 4~6): 19/18px / 멀리(far, >=7): 작은 점(보라 10px, 빨강·노랑 8px) */
 .rc-ov{cursor:pointer}
-.builtin-pin{width:26px;height:26px;display:flex;align-items:center;justify-content:center}
-.builtin-pin .bdot{width:14px;height:14px;border-radius:50%;background:#E53935;border:1.5px solid #B71C1C;box-sizing:border-box;box-shadow:0 1px 3px rgba(0,0,0,.35);opacity:.95}
-.report-pin{width:26px;height:26px;display:flex;align-items:center;justify-content:center}
-.report-pin .rdot{width:14px;height:14px;border-radius:50%;border:2px solid #F57F17;box-sizing:border-box;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.cam-ico{display:block;width:16px;height:16px;flex:none}
+.builtin-pin{width:28px;height:28px;display:flex;align-items:center;justify-content:center}
+.builtin-pin .bdot{width:24px;height:24px;border-radius:50%;background:#fff;border:1.5px solid #E53935;box-sizing:border-box;box-shadow:0 1px 3px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;color:#E53935}
+.report-pin{width:28px;height:28px;display:flex;align-items:center;justify-content:center}
+.report-pin .rdot{width:24px;height:24px;border-radius:50%;background:#fff;border:1.5px solid #F57F17;box-sizing:border-box;box-shadow:0 1px 3px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;color:#F57F17}
 .repair-pin{width:28px;height:28px;display:flex;align-items:center;justify-content:center}
 .repair-pin .pin{width:20px;height:20px;border-radius:50%;background:#2E7D32;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;font-size:11px;line-height:1;box-sizing:border-box;overflow:hidden}
-html[data-z="mid"] .builtin-pin{width:20px;height:20px}
-html[data-z="mid"] .builtin-pin .bdot{width:11px;height:11px}
-html[data-z="mid"] .report-pin{width:20px;height:20px}
-html[data-z="mid"] .report-pin .rdot{width:11px;height:11px;border-width:1.5px}
+html[data-z="mid"] .builtin-pin{width:22px;height:22px}
+html[data-z="mid"] .builtin-pin .bdot{width:18px;height:18px;border-width:1.3px}
+html[data-z="mid"] .builtin-pin .cam-ico{width:11px;height:11px}
+html[data-z="mid"] .report-pin{width:22px;height:22px}
+html[data-z="mid"] .report-pin .rdot{width:18px;height:18px;border-width:1.3px}
+html[data-z="mid"] .report-pin .cam-ico{width:11px;height:11px}
 html[data-z="mid"] .repair-pin{width:24px;height:24px}
 html[data-z="mid"] .repair-pin .pin{width:16px;height:16px;font-size:9px}
 html[data-z="far"] .builtin-pin{width:18px;height:18px}
-html[data-z="far"] .builtin-pin .bdot{width:8px;height:8px;border-width:1px}
+html[data-z="far"] .builtin-pin .bdot{width:8px;height:8px;background:#E53935;border:1px solid #B71C1C;box-shadow:0 1px 2px rgba(0,0,0,.35)}
+html[data-z="far"] .builtin-pin .cam-ico{display:none}
 html[data-z="far"] .report-pin{width:18px;height:18px}
-html[data-z="far"] .report-pin .rdot{width:8px;height:8px;border-width:1px}
+html[data-z="far"] .report-pin .rdot{width:8px;height:8px;background:#FDD835;border:1px solid #F57F17;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+html[data-z="far"] .report-pin .cam-ico{display:none}
 html[data-z="far"] .repair-pin{width:18px;height:18px}
 html[data-z="far"] .repair-pin .pin{width:10px;height:10px;font-size:0;border-width:1px}
 .repair-pop{min-width:180px;max-width:250px;font-size:13px;line-height:1.5}
@@ -76,21 +87,17 @@ html[data-z="far"] .repair-pin .pin{width:10px;height:10px;font-size:0;border-wi
 .repair-pop a.tel{background:#1565C0}
 .repair-pop a.kakao{background:#F9A825}
 .repair-pop a.geo{background:#2E7D32}
-/* v0.2.2 공유 카메라: 방향 있는 핀은 화살표를 단속 방향으로 회전, 양방향은 ↔ 원형 핀 */
-/* v0.3.1 — 공유 카메라 핀: 가까이 24px 미니 카메라+선명한 화살표, 중간 18px, 멀리 10px 심플한 점 */
+/* v0.3.2 — 공유 후면 카메라 핀: 흰 원 배지 + 보라 테두리 + 보라 라인 카메라 아이콘(화살표 제거).
+   가까이 26px · 중간 19px · 멀리(>=7) 10px 보라 점 */
 .shared-pin{width:30px;height:30px;background:none;border:none;display:flex;align-items:center;justify-content:center}
-.shared-pin .pin{width:24px;height:24px;border-radius:50%;background:#7B1FA2;border:1.5px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:bold;line-height:1;box-sizing:border-box}
-.shared-pin .pin.both{font-size:13px}
-.shared-pin .arw{display:block;width:16px;height:16px;transform-origin:50% 50%;filter:drop-shadow(0 0 1px rgba(0,0,0,.65))}
+.shared-pin .pin{width:26px;height:26px;border-radius:50%;background:#fff;border:1.5px solid #7B1FA2;box-shadow:0 1px 3px rgba(0,0,0,.32);display:flex;align-items:center;justify-content:center;box-sizing:border-box;color:#7B1FA2}
 html[data-z="mid"] .shared-pin{width:24px;height:24px}
-html[data-z="mid"] .shared-pin .pin{width:18px;height:18px;border-width:1.5px;font-size:10px}
-html[data-z="mid"] .shared-pin .pin.both{font-size:10px}
-html[data-z="mid"] .shared-pin .arw{width:11px;height:11px}
+html[data-z="mid"] .shared-pin .pin{width:19px;height:19px;border-width:1.3px}
+html[data-z="mid"] .shared-pin .cam-ico{width:12px;height:12px}
 html[data-z="far"] .shared-pin{width:18px;height:18px}
-html[data-z="far"] .shared-pin .pin{width:10px;height:10px;border-width:1px;font-size:0;box-shadow:0 1px 2px rgba(0,0,0,.35)}
-html[data-z="far"] .shared-pin .pin.both{font-size:0}
-html[data-z="far"] .shared-pin .arw{display:none}
-/* v0.3.1 — 카메라를 탭했을 때 단속 방향으로 그리는 직선 방향선 끝 화살표 (CustomOverlay) */
+html[data-z="far"] .shared-pin .pin{width:10px;height:10px;background:#7B1FA2;border:1px solid #fff;box-shadow:0 1px 2px rgba(0,0,0,.35)}
+html[data-z="far"] .shared-pin .cam-ico{display:none}
+/* v0.3.1 — 카메라를 탭했을 때 단속 방향으로 그리는 방향선 끝 화살표 (CustomOverlay) */
 .dir-arrow{width:26px;height:26px;pointer-events:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
 .dir-arrow svg{display:block;width:26px;height:26px;transform-origin:50% 50%}
 .shared-pop{min-width:190px;max-width:250px;font-size:13px;line-height:1.55}
@@ -169,11 +176,11 @@ html[data-z="far"] .shared-pin .arw{display:none}
   <button type="button" class="legend-chip" id="legendChip" aria-label="범례 펼치기" title="범례 펼치기"><span class="lg-dots"><i style="background:#E53935"></i><i style="background:#7B1FA2"></i></span>범례</button>
   <div class="legend" id="legend" style="display:none">
     <div class="legend-head" id="legendHead"><span>범례</span><button type="button" class="lg-close" id="legendClose" aria-label="범례 접기">접기 ×</button></div>
-    <div class="lrow"><span class="dot" style="background:#E53935"></span>후면 단속 카메라 (내장)</div>
-    <div class="lrow"><span class="dot" style="background:#7B1FA2"></span>공유 후면 (➤화살표=단속 방향, ↔=양방향)</div>
-    <div class="lrow"><span class="dot" style="background:#FDD835;border:1px solid #F57F17"></span>내 제보 (후면)</div>
+    <div class="lrow"><span class="lg-ico" style="color:#E53935;border-color:#E53935"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3.3"/></svg></span>내장 후면 카메라</div>
+    <div class="lrow"><span class="lg-ico" style="color:#7B1FA2;border-color:#7B1FA2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3.3"/></svg></span>공유 후면 (눌러서 방향선 확인)</div>
+    <div class="lrow"><span class="lg-ico" style="color:#F57F17;border-color:#F57F17"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3.3"/></svg></span>내 제보 (후면)</div>
     <div class="lrow"><span class="dot" style="background:#2E7D32"></span>🔧 오토바이 수리점 (설정에서 ON)</div>
-    <div class="lrow" style="color:#666;white-space:normal">후면 전용 · 같은 위치(45m 내) 내장은 공유로 대체</div>
+    <div class="lrow" style="color:#666;white-space:normal">후면 전용 · 같은 위치(45m 내) 내장은 공유로 대체 · 줌아웃 시 점으로 표시</div>
   </div>
 </div>
 <div id="err">카카오맵을 불러오지 못했어요 · 인터넷 연결을 확인해 주세요</div>
@@ -211,6 +218,8 @@ var builtinData = [];
 var SHARED_OVERLAP_M = 45; // v0.2.3 — 공유 카메라와 이 거리 안에 겹치는 내장 마커는 숨김(알림 엔진의 억제 반경과 동일)
 var MAP_LEVEL_STREET = 3;   // v0.3.0 — 카카오 레벨 3(교차로가 또렷한 거리 단위) = Leaflet 줌 17
 var TYPES = {1:'과속 단속', 2:'신호 단속', 3:'신호+과속 단속', 4:'통행위반 단속', 5:'구간단속', 6:'기타 단속'};
+// v0.3.2 — 카메라 핀 공용 아이콘: 얇은 선만 있는 미니멀 라인 카메라(둥근 사각 바디 + 상단 뷰파인더 + 가운데 원형 렌즈, Lucide camera 스타일)
+var CAM_ICO_SVG = '<svg class="cam-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3.3"/></svg>';
 
 function LL(lat, lng){ return new kakao.maps.LatLng(lat, lng); }
 
@@ -473,11 +482,24 @@ function scheduleZoomUpdate(){
   zoomRaf = requestAnimationFrame(function(){
     zoomRaf = 0;
     applyZoomLevel();
-    if (dirCam) drawDirectionLine(dirCam); // 열린 방향선을 현재 축척에 맞게 다시 그린다
+    if (dirCam && dirState) renderDirOverlays(); // 열린 방향선을 현재 축척에 맞게 다시 그린다(재요청 없음)
   });
 }
 
-// ── v0.3.1: 카메라 탭 시 직선 방향선 + 화살표 ──
+// ── v0.3.2: 카메라 탭 시 실제 도로 중심선을 따라 붙는 방향선 + 화살표 ──
+// 무료 OSRM 공개 API(router.project-osrm.org)로 "카메라 → heading 방향 약 200m 앞" 경로를 받아
+// 도로 중심선 polyline 을 그리고, 끝점 접선 각도로 화살표를 회전한다.
+// 실패·타임아웃(2.8초)·오프라인·유턴/엉뚱한 경로면 v0.3.1 직선 방향선으로 조용히 폴백한다.
+var DIR_ROUTE_DIST = 200;      // OSRM 경로 요청 거리(m) — 180~220m
+var DIR_RETRY_DIST = 120;      // 유턴 등으로 경로가 이상할 때 한 번 더 시도하는 짧은 거리(m)
+var DIR_ROUTE_TIMEOUT_MS = 2800;
+var DIR_MAX_TRIES = 3;         // 목표 지점 주변 도로 후보(nearest) 중 경로를 시도할 최대 개수
+var DIR_ENDPOINT_TOL_M = 15;   // 이미 시도한 스냅 지점과 이 거리 안이면 같은 후보로 보고 건너뜀
+var OSRM_BASE = 'https://router.project-osrm.org';
+var dirCache = new Map();      // key: id|lat|lng|heading|dist → {kind:'road', path:[[lat,lng]..], endBearing} | {kind:'straight'}
+var dirState = null;           // { seq, cam, axes:[{axis, key, status:'pending'|'road'|'straight', path, endBearing}] }
+var dirSeq = 0;
+
 function removeDirOverlays(){
   for (var i = 0; i < dirPolylines.length; i++) { try { dirPolylines[i].setMap(null); } catch (e) {} }
   for (var j = 0; j < dirArrows.length; j++) { try { dirArrows[j].setMap(null); } catch (e) {} }
@@ -485,7 +507,9 @@ function removeDirOverlays(){
 }
 
 function clearDirectionLine(){
+  dirSeq++;
   dirCam = null;
+  dirState = null;
   removeDirOverlays();
 }
 
@@ -512,36 +536,270 @@ function dirAxisFor(c){
   return best === null ? 90 : best;
 }
 
-function addDirLine(lat, lng, headingDeg, distM){
-  var end = destPoint(lat, lng, headingDeg, distM);
-  var path = [LL(lat, lng), LL(end[0], end[1])];
-  // 반통통 도로 느낌의 얇은 띠 + 흰 테두리 + 보라 중심 실선
-  dirPolylines.push(new kakao.maps.Polyline({ map: map, path: path, strokeWeight: 16, strokeColor: '#7B1FA2', strokeOpacity: 0.18, strokeStyle: 'solid', zIndex: 640 }));
-  dirPolylines.push(new kakao.maps.Polyline({ map: map, path: path, strokeWeight: 8, strokeColor: '#ffffff', strokeOpacity: 0.85, strokeStyle: 'solid', zIndex: 641 }));
-  dirPolylines.push(new kakao.maps.Polyline({ map: map, path: path, strokeWeight: 4, strokeColor: '#7B1FA2', strokeOpacity: 0.95, strokeStyle: 'solid', zIndex: 642 }));
+function dirIsSingle(c){
+  return !!(c && c.h !== null && c.h !== undefined && c.h !== '' && isFinite(Number(c.h)));
+}
+
+// 방향선을 그릴 축 목록: 단방향이면 [heading], 양방향이면 [축, 축+180]
+function dirAxesFor(c){
+  if (dirIsSingle(c)) return [((Number(c.h) % 360) + 360) % 360];
+  var ax = ((Number(dirAxisFor(c)) % 360) + 360) % 360;
+  return [ax, (ax + 180) % 360];
+}
+
+function dirCacheKey(c, axis, dist){
+  return String(c.i || 'x') + '|' + Number(c.a).toFixed(6) + '|' + Number(c.o).toFixed(6) + '|' + axis + '|' + dist;
+}
+
+function angDiffDeg(a, b){
+  return Math.abs((((a - b) % 360) + 540) % 360 - 180);
+}
+
+function meterPathLen(path){
+  var s = 0;
+  for (var i = 1; i < path.length; i++) s += hav(path[i - 1][0], path[i - 1][1], path[i][0], path[i][1]);
+  return s;
+}
+
+function pixelPathLen(path){
+  var s = 0;
+  for (var i = 1; i < path.length; i++) s += pixelDistM(path[i - 1][0], path[i - 1][1], path[i][0], path[i][1]);
+  return s;
+}
+
+// 직선 폴백(v0.3.1): heading 방향 180m, 줌아웃 시 화면상 약 60px 이상이 되도록 최대 1.5km까지 연장
+function straightDirPath(lat, lng, axis){
+  var e = destPoint(lat, lng, axis, DIR_BASE_M);
+  var px = pixelDistM(lat, lng, e[0], e[1]);
+  var distM = DIR_BASE_M;
+  if (px > 0 && px < DIR_MIN_PX) distM = Math.min(DIR_MAX_M, DIR_BASE_M * DIR_MIN_PX / px);
+  var end = destPoint(lat, lng, axis, distM);
+  return [[lat, lng], [end[0], end[1]]];
+}
+
+// path([[lat,lng],...]) 위에 반투명 도로 띠 + 흰 테두리 + 보라 중심 실선, 끝점에 화살표(bearing 방향)를 그린다
+function addDirLinePath(path, endBearing, pending){
+  if (!path || path.length < 2) return;
+  var latlngs = [];
+  for (var i = 0; i < path.length; i++) latlngs.push(LL(path[i][0], path[i][1]));
+  dirPolylines.push(new kakao.maps.Polyline({ map: map, path: latlngs, strokeWeight: 16, strokeColor: '#7B1FA2', strokeOpacity: pending ? 0.10 : 0.18, strokeStyle: 'solid', zIndex: 640 }));
+  dirPolylines.push(new kakao.maps.Polyline({ map: map, path: latlngs, strokeWeight: 8, strokeColor: '#ffffff', strokeOpacity: pending ? 0.55 : 0.85, strokeStyle: 'solid', zIndex: 641 }));
+  dirPolylines.push(new kakao.maps.Polyline({ map: map, path: latlngs, strokeWeight: 4, strokeColor: '#7B1FA2', strokeOpacity: pending ? 0.55 : 0.95, strokeStyle: 'solid', zIndex: 642 }));
+  var end = path[path.length - 1];
   var node = document.createElement('div');
   node.className = 'dir-arrow';
-  node.innerHTML = '<svg viewBox="0 0 28 28" aria-hidden="true"><g transform="rotate(' + Number(headingDeg).toFixed(1) + ' 14 14)">'
+  if (pending) node.style.opacity = '0.55';
+  node.innerHTML = '<svg viewBox="0 0 28 28" aria-hidden="true"><g transform="rotate(' + Number(endBearing).toFixed(1) + ' 14 14)">'
       + '<path d="M14 2 L26.5 24.5 L14 18.5 L1.5 24.5 Z" fill="#7B1FA2" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/></g></svg>';
   var ov = new kakao.maps.CustomOverlay({ map: map, position: LL(end[0], end[1]), content: node, xAnchor: 0.5, yAnchor: 0.5, zIndex: 650, clickable: false });
   makeClickThrough(node);
   dirArrows.push(ov);
 }
 
-function drawDirectionLine(c){
+// 현재 dirState(대기·도로·직선)를 현재 축척에 맞춰 그린다. 축척이 바뀌면 여기만 다시 부른다(재요청 없음).
+function renderDirOverlays(){
   removeDirOverlays();
+  if (!ready || !map || !dirState) return;
+  var c = dirState.cam;
+  var lat = Number(c.a), lng = Number(c.o);
+  for (var i = 0; i < dirState.axes.length; i++) {
+    var a = dirState.axes[i];
+    if (a.status === 'road' && a.path && a.path.length >= 2) {
+      var path = [[lat, lng]]; // 핀 → 스냅된 도로 시작점까지 짧게 연결
+      for (var k = 0; k < a.path.length; k++) {
+        var pt = a.path[k];
+        var prev = path[path.length - 1];
+        if (hav(prev[0], prev[1], pt[0], pt[1]) < 1) continue;
+        path.push([Number(pt[0]), Number(pt[1])]);
+      }
+      if (path.length >= 2) {
+        var totalM = meterPathLen(path);
+        var px = pixelPathLen(path);
+        var eb = (a.endBearing === null || a.endBearing === undefined) ? a.axis : Number(a.endBearing);
+        // 줌아웃에서 도로선이 화면상 너무 짧으면, 끝점 접선 방향으로 직선을 이어 최소 60px 를 채운다(최대 1.5km)
+        if (px > 0 && px < DIR_MIN_PX && totalM > 0 && totalM < DIR_MAX_M) {
+          var extraM = Math.min(DIR_MAX_M - totalM, (DIR_MIN_PX - px) * (totalM / px));
+          if (extraM > 1) {
+            var endPt = path[path.length - 1];
+            var ext = destPoint(endPt[0], endPt[1], eb, extraM);
+            path.push([ext[0], ext[1]]);
+          }
+        }
+        addDirLinePath(path, eb, false);
+        continue;
+      }
+    }
+    // 대기 중(가벼운 직선 미리보기) 또는 폴백(직선 방향선)
+    addDirLinePath(straightDirPath(lat, lng, a.axis), a.axis, a.status === 'pending');
+  }
+}
+
+// 카메라를 탭했을 때 호출: 캐시에 있으면 즉시 그리고, 없으면 직선 미리보기를 먼저 띄운 뒤 OSRM 조회를 시작한다
+function drawDirectionLine(c){
   if (!ready || !map || !c) return;
   var lat = Number(c.a), lng = Number(c.o);
   if (!isFinite(lat) || !isFinite(lng)) return;
+  dirSeq++;
   dirCam = c;
-  var baseAxis = dirAxisFor(c);
-  var both = !(c.h !== null && c.h !== undefined && c.h !== '' && isFinite(Number(c.h)));
-  // 180m가 현재 축척에서 너무 짧으면 화면상 약 60px 이상이 되도록 늘린다(최대 1.5km)
-  var px = pixelDistM(lat, lng, destPoint(lat, lng, baseAxis, DIR_BASE_M)[0], destPoint(lat, lng, baseAxis, DIR_BASE_M)[1]);
-  var distM = DIR_BASE_M;
-  if (px > 0 && px < DIR_MIN_PX) distM = Math.min(DIR_MAX_M, DIR_BASE_M * DIR_MIN_PX / px);
-  addDirLine(lat, lng, baseAxis, distM);
-  if (both) addDirLine(lat, lng, baseAxis + 180, distM);
+  var axes = dirAxesFor(c);
+  var list = [];
+  for (var i = 0; i < axes.length; i++) {
+    var ax = axes[i];
+    var key = dirCacheKey(c, ax, DIR_ROUTE_DIST);
+    var hit = dirCache.get(key) || null;
+    list.push({
+      axis: ax, key: key,
+      status: hit ? ((hit.kind === 'road' && hit.path && hit.path.length >= 2) ? 'road' : 'straight') : 'pending',
+      path: (hit && hit.path) ? hit.path : null,
+      endBearing: hit ? hit.endBearing : null
+    });
+  }
+  dirState = { seq: dirSeq, cam: c, axes: list };
+  renderDirOverlays();
+  for (var j = 0; j < list.length; j++) {
+    if (list[j].status === 'pending') startDirFetch(dirState, list[j]);
+  }
+}
+
+function startDirFetch(state, entry){
+  var seq = state.seq;
+  var lat = Number(state.cam.a), lng = Number(state.cam.o);
+  var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  var finished = false;
+  var timer = setTimeout(function(){ if (ctrl) { try { ctrl.abort(); } catch (e) {} } }, DIR_ROUTE_TIMEOUT_MS);
+  function done(result){
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    var res = result || { kind: 'straight' };
+    dirCache.set(entry.key, res); // 실패(직선 폴백)도 캐시해 같은 카메라에서 OSRM 을 반복 호출하지 않는다
+    if (!dirState || dirState.seq !== seq) return; // 그사이 팝업을 닫았거나 다른 카메라를 탭함
+    for (var i = 0; i < dirState.axes.length; i++) {
+      if (dirState.axes[i].key === entry.key) {
+        dirState.axes[i].status = (res.kind === 'road' && res.path && res.path.length >= 2) ? 'road' : 'straight';
+        dirState.axes[i].path = res.path || null;
+        dirState.axes[i].endBearing = res.endBearing;
+      }
+    }
+    renderDirOverlays();
+  }
+  var p;
+  try { p = resolveRoadRoute(lat, lng, entry.axis, ctrl); } catch (e) { p = Promise.resolve(null); }
+  p.then(done, function(){ done(null); });
+}
+
+function osrmJson(path, ctrl){
+  var opt = { method: 'GET', cache: 'no-store' };
+  if (ctrl) opt.signal = ctrl.signal;
+  return fetch(OSRM_BASE + path, opt).then(function(r){
+    if (!r.ok) throw new Error('osrm http ' + r.status);
+    return r.json();
+  });
+}
+
+function osrmLngLat(lat, lng){ return Number(lng).toFixed(6) + ',' + Number(lat).toFixed(6); }
+
+// 경로 시작점에서 누적 minM 이상 떨어진 첫 점까지의 방위각(초기 진행 방향), 또는 끝점에서 뒤로 minM 지점 → 끝점(끝점 접선 방향)
+function pathBearingFrom(path, minM, fromEnd){
+  if (!path || path.length < 2) return null;
+  var n = path.length;
+  if (!fromEnd) {
+    var cum = 0;
+    for (var i = 1; i < n; i++) {
+      cum += hav(path[i - 1][0], path[i - 1][1], path[i][0], path[i][1]);
+      if (cum >= minM) return bearingDeg(path[0][0], path[0][1], path[i][0], path[i][1]);
+    }
+    return bearingDeg(path[0][0], path[0][1], path[n - 1][0], path[n - 1][1]);
+  }
+  var cum2 = 0;
+  for (var j = n - 2; j >= 0; j--) {
+    cum2 += hav(path[j][0], path[j][1], path[j + 1][0], path[j + 1][1]);
+    if (cum2 >= minM) return bearingDeg(path[j][0], path[j][1], path[n - 1][0], path[n - 1][1]);
+  }
+  return bearingDeg(path[n - 2][0], path[n - 2][1], path[n - 1][0], path[n - 1][1]);
+}
+
+// OSRM 경로가 "실제 단속 방향 도로"인지 검증. 유턴·역주행·골목 우회면 null → 다음 후보/직선 폴백
+function validateRoadRoute(path, route, dist, axis){
+  if (!path || path.length < 2) return null;
+  var m = meterPathLen(path);
+  if (m < 0.35 * dist) return null;          // 너무 짧음(스냅 실패 등)
+  if (m > 1.9 * dist + 120) return null;     // 크게 우회(유턴·골목길)
+  var steps = (route && route.legs && route.legs[0] && route.legs[0].steps) || [];
+  for (var i = 0; i < steps.length; i++) {
+    var mv = steps[i].maneuver || {};
+    if (mv.type === 'uturn' || mv.modifier === 'uturn') return null;
+  }
+  var ib = pathBearingFrom(path, 12, false);
+  if (ib === null || angDiffDeg(ib, axis) > 55) return null;  // 초기 진행 방향이 heading 과 너무 다름
+  var eb = pathBearingFrom(path, 8, true);
+  if (eb === null || angDiffDeg(eb, axis) > 60) return null;  // 끝점 접선이 반대로 꺾임(반대 차로로 유턴 접근)
+  var last = path[path.length - 1];
+  var disp = bearingDeg(path[0][0], path[0][1], last[0], last[1]);
+  var dlen = hav(path[0][0], path[0][1], last[0], last[1]);
+  if (angDiffDeg(disp, axis) > 55 || dlen < 0.5 * dist) return null;
+  return { kind: 'road', path: path, endBearing: eb };
+}
+
+// 카메라 → heading 방향 dist 지점 경로를 OSRM 으로 조회. 유턴/이상 경로면 목표 주변 도로 후보 → 120m 재시도 순.
+// 성공 시 {kind:'road', path, endBearing}, 실패 시 null(호출부가 직선 폴백).
+function resolveRoadRoute(lat, lng, axis, ctrl){
+  if (typeof fetch !== 'function') return Promise.resolve(null);
+  var tried = [];
+  function alreadyTried(pt){
+    for (var i = 0; i < tried.length; i++) if (hav(tried[i][0], tried[i][1], pt[0], pt[1]) < DIR_ENDPOINT_TOL_M) return true;
+    return false;
+  }
+  function tryRoute(tgtLat, tgtLng, dist){
+    var url = '/route/v1/driving/' + osrmLngLat(lat, lng) + ';' + osrmLngLat(tgtLat, tgtLng)
+        + '?overview=full&geometries=geojson&steps=true&alternatives=false';
+    return osrmJson(url, ctrl).then(function(rr){
+      if (!rr || rr.code !== 'Ok' || !rr.routes || !rr.routes.length) return null;
+      var r = rr.routes[0];
+      try {
+        var w1 = rr.waypoints && rr.waypoints[1] && rr.waypoints[1].location;
+        if (w1) tried.push([w1[1], w1[0]]); // 목표가 스냅된 실제 지점 — 같은 후보를 또 시도하지 않게 기록
+      } catch (e) {}
+      var coords = r.geometry && r.geometry.coordinates;
+      if (!coords || coords.length < 2) return null;
+      var path = [];
+      for (var i = 0; i < coords.length; i++) path.push([coords[i][1], coords[i][0]]);
+      return validateRoadRoute(path, r, dist, axis);
+    }).catch(function(){ return null; });
+  }
+  // 1차: 카메라 → heading 방향 200m 앞 지점 (OSRM 이 양 끝을 가장 가까운 도로에 스냅)
+  var t1 = destPoint(lat, lng, axis, DIR_ROUTE_DIST);
+  return tryRoute(t1[0], t1[1], DIR_ROUTE_DIST).then(function(ok){
+    if (ok) return ok;
+    // 2차: 목표 지점 주변 도로 스냅 후보(nearest, 최대 8) 중 진행 방향에 맞는 후보로 다시 시도
+    return osrmJson('/nearest/v1/driving/' + osrmLngLat(t1[0], t1[1]) + '?number=8', ctrl).then(function(nr){
+      var wps = (nr && nr.waypoints) || [];
+      var cands = [];
+      for (var i = 0; i < wps.length; i++) {
+        var loc = wps[i] && wps[i].location;
+        if (!loc) continue;
+        var cLat = loc[1], cLng = loc[0];
+        var d = hav(lat, lng, cLat, cLng);
+        if (d < 0.45 * DIR_ROUTE_DIST || d > 1.5 * DIR_ROUTE_DIST) continue;
+        if (angDiffDeg(bearingDeg(lat, lng, cLat, cLng), axis) > 50) continue;
+        if (alreadyTried([cLat, cLng])) continue;
+        cands.push({ lat: cLat, lng: cLng, score: Math.abs(d - DIR_ROUTE_DIST) });
+      }
+      cands.sort(function(a, b){ return a.score - b.score; });
+      var idx = 0, tries = 0;
+      function next(){
+        if (idx >= cands.length || tries >= DIR_MAX_TRIES) return Promise.resolve(null);
+        var cd = cands[idx++]; tries++;
+        return tryRoute(cd.lat, cd.lng, DIR_ROUTE_DIST).then(function(res){ return res || next(); });
+      }
+      return next();
+    }).catch(function(){ return null; });
+  }).then(function(ok2){
+    if (ok2) return ok2;
+    // 3차: 더 짧은 120m 로 한 번 더 시도 → 그래도 안 되면 null(직선 폴백)
+    var t2 = destPoint(lat, lng, axis, DIR_RETRY_DIST);
+    return tryRoute(t2[0], t2[1], DIR_RETRY_DIST);
+  }).then(function(ok3){ return ok3 || null; });
 }
 
 // ── v0.3.1: 범례 접기/펼치기 ──
@@ -588,7 +846,7 @@ function applyReports(list){
     var r = list[i];
     var node = document.createElement('div');
     node.className = 'report-pin rc-ov';
-    node.innerHTML = '<div class="rdot" style="background:' + (r.s === 'uploaded' ? '#FDD835' : '#FFF176') + '"></div>';
+    node.innerHTML = '<div class="rdot">' + CAM_ICO_SVG + '</div>'; // v0.3.2 — 라인 카메라 아이콘
     var html = '<b>📍 내 제보 (후면)</b><br/>' + (r.m ? escapeHtml(r.m) + '<br/>' : '') + '🕒 ' + escapeHtml(r.t || '') + ' · ' + (r.s === 'uploaded' ? '업로드됨' : '대기 중');
     (function(lat, lng, h){
       node.addEventListener('click', function(ev){
@@ -739,7 +997,7 @@ function renderBuiltin(){
     var node = document.createElement('div');
     node.className = 'builtin-pin rc-ov';
     node.title = c.n || '후면 단속 카메라';
-    node.innerHTML = '<div class="bdot"></div>';
+    node.innerHTML = '<div class="bdot">' + CAM_ICO_SVG + '</div>'; // v0.3.2 — 라인 카메라 아이콘
     // v0.2.6 — 내장 후면 카메라 팝업에서 바로 위치·방향 수정(공유 등록) 선택기로 진입
     (function(cc, idx){
       node.addEventListener('click', function(ev){
@@ -796,15 +1054,8 @@ function applyShared(){
   for (var i = 0; i < sharedCams.length; i++) {
     var c = sharedCams[i];
     if (!isRearShared(c)) continue; // v0.2.5 — 후면 전용: 공유 후면 카메라만 표시
-    var inner;
-    if (c.h === null || c.h === undefined) {
-      inner = '<div class="pin both">↔</div>';
-    } else {
-      // v0.2.3 — 위쪽(0°=북)을 향한 한 방향 화살표 SVG. c.h 도만큼 회전(중심 기준).
-      inner = '<div class="pin"><svg class="arw" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" style="transform:rotate(' + c.h + 'deg)">'
-            + '<path d="M12 0.9 L22.6 12.4 L15.1 12.4 L15.1 23 L8.9 23 L8.9 12.4 L1.4 12.4 Z" fill="#ffffff" stroke="#000000" stroke-opacity="0.55" stroke-width="1.2" stroke-linejoin="round"/>'
-            + '</svg></div>';
-    }
+    // v0.3.2 — 화살표(←)·↔ 글자 대신 심플한 라인 카메라 아이콘(단방향·양방향 동일). 방향은 탭했을 때 방향선으로 보여 준다.
+    var inner = '<div class="pin">' + CAM_ICO_SVG + '</div>';
     var node = document.createElement('div');
     node.className = 'shared-pin rc-ov';
     node.title = '공유 후면' + (c.m ? ' · ' + c.m : '');
