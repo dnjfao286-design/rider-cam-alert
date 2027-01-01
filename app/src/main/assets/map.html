@@ -10,8 +10,17 @@
 <style>
 html,body{height:100%;margin:0;padding:0;background:#eef0f2;font-family:sans-serif;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #map{position:absolute;left:0;top:0;width:100%;height:100%;z-index:0;overflow:hidden;background:#eef0f2}
-.legend{position:absolute;left:10px;bottom:30px;z-index:1000;background:rgba(255,255,255,.93);padding:7px 10px;border-radius:10px;font-size:11.5px;line-height:1.55;box-shadow:0 1px 6px rgba(0,0,0,.18)}
-.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}
+/* v0.3.1 — 왼쪽 아래 범례: 기본은 작은 '범례' 칩 하나, 누르면 컴팩트 범례 카드로 펼쳐진다 (kakao 로고·축척 위 bottom:32px) */
+#legendBox{position:absolute;left:10px;bottom:32px;z-index:1000}
+.legend-chip{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;border-radius:14px;border:1px solid rgba(0,0,0,.08);background:rgba(255,255,255,.94);box-shadow:0 1px 5px rgba(0,0,0,.22);font-size:11.5px;font-weight:bold;color:#333;line-height:1;box-sizing:border-box}
+.legend-chip:active{transform:scale(.96)}
+.legend-chip .lg-dots{display:inline-flex;align-items:center}
+.legend-chip .lg-dots i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-left:-2px;border:1px solid #fff}
+.legend{background:rgba(255,255,255,.94);padding:5px 9px 6px;border-radius:10px;font-size:10.5px;line-height:1.5;box-shadow:0 1px 6px rgba(0,0,0,.2);max-width:248px;box-sizing:border-box}
+.legend-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:3px;margin-bottom:3px;border-bottom:1px solid rgba(0,0,0,.08);font-size:10.5px;font-weight:bold;color:#444;cursor:pointer}
+.legend-head .lg-close{border:none;background:#EEF1F4;border-radius:8px;padding:3px 7px;font-size:10px;font-weight:bold;color:#555;line-height:1.2}
+.legend .lrow{white-space:nowrap}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:middle}
 #err{position:absolute;top:60px;left:10px;right:10px;z-index:1001;background:#fff3cd;border:1px solid #ffe08a;padding:8px 10px;border-radius:8px;font-size:13px;display:none}
 #repairStatus{position:absolute;top:58px;left:50%;transform:translateX(-50%);z-index:1002;background:rgba(27,94,32,.95);color:#fff;padding:7px 14px;border-radius:18px;font-size:13px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,.25);white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis;display:none}
 /* v0.2.5 — 미니멀 플로팅 오버레이: 상단 뒤로/제목 pill + 오른쪽 아래 ⚙ · ＋ · ◎ FAB */
@@ -23,22 +32,43 @@ html,body{height:100%;margin:0;padding:0;background:#eef0f2;font-family:sans-ser
 .fab:active{transform:scale(.94)}
 .fab.follow{font-size:27px;color:#555;border:2px solid #D5DAE0;box-sizing:border-box}
 .fab.follow.on{background:#1E88E5;color:#fff;border:2px solid #fff;box-shadow:0 0 0 4px rgba(30,136,229,.28),0 3px 10px rgba(0,0,0,.3)}
-/* v0.2.5 — 내 위치: 파란 점 + 펄스 헤일로 + 진행 방향 화살표/콘 (Kakao CustomOverlay) */
+/* v0.3.1 — 내 위치: 작아진 파란 점 + 작은 펄스 헤일로 + 작은 진행 방향 삼각 팁 (v0.3.0 대비 절반 이하) */
 .me-marker{background:none;border:none}
-.me-wrap{position:relative;width:72px;height:72px;pointer-events:none}
-.me-halo{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(30,136,229,.30);animation:mePulse 1.9s ease-out infinite}
-@keyframes mePulse{0%{transform:scale(.45);opacity:.85}70%{transform:scale(1.25);opacity:0}100%{transform:scale(1.25);opacity:0}}
-.me-arrow{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;transform-origin:50% 50%;pointer-events:none}
-.me-arrow svg{display:block;width:64px;height:64px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
-.me-dot{position:absolute;left:50%;top:50%;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;background:#1E88E5;border:3px solid #fff;box-sizing:border-box;box-shadow:0 1px 5px rgba(0,0,0,.45)}
-/* v0.3.0 — Kakao CustomOverlay 마커들 (히트 영역은 살짝 넓게, 보이는 점/핀 모양은 v0.2.6 그대로) */
+.me-wrap{position:relative;width:44px;height:44px;pointer-events:none}
+.me-halo{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:rgba(30,136,229,.26);animation:mePulse 1.9s ease-out infinite}
+@keyframes mePulse{0%{transform:scale(.5);opacity:.8}70%{transform:scale(1.15);opacity:0}100%{transform:scale(1.15);opacity:0}}
+.me-arrow{position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;transform-origin:50% 50%;pointer-events:none}
+.me-arrow svg{display:block;width:30px;height:30px;filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.35))}
+.me-dot{position:absolute;left:50%;top:50%;width:13px;height:13px;margin:-6.5px 0 0 -6.5px;border-radius:50%;background:#1E88E5;border:2px solid #fff;box-sizing:border-box;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+html[data-z="mid"] .me-halo{width:22px;height:22px;margin:-11px 0 0 -11px}
+html[data-z="mid"] .me-arrow{width:26px;height:26px;margin:-13px 0 0 -13px}
+html[data-z="mid"] .me-arrow svg{width:26px;height:26px}
+html[data-z="mid"] .me-dot{width:12px;height:12px;margin:-6px 0 0 -6px;border-width:1.5px}
+html[data-z="far"] .me-halo{width:18px;height:18px;margin:-9px 0 0 -9px}
+html[data-z="far"] .me-arrow{width:22px;height:22px;margin:-11px 0 0 -11px}
+html[data-z="far"] .me-arrow svg{width:22px;height:22px}
+html[data-z="far"] .me-dot{width:10px;height:10px;margin:-5px 0 0 -5px;border-width:1.5px}
+/* v0.3.1 — Kakao CustomOverlay 마커: 줌 레벨(html[data-z])에 따라 크기를 바꾼다.
+   가까이(near, level<=3): 미니 카메라 핀 24px / 중간(mid, 4~6): 18px / 멀리(far, >=7): 10px 심플한 점 */
 .rc-ov{cursor:pointer}
-.builtin-pin{width:38px;height:38px;display:flex;align-items:center;justify-content:center}
-.builtin-pin .bdot{width:18px;height:18px;border-radius:50%;background:#E53935;border:2px solid #B71C1C;box-sizing:border-box;box-shadow:0 1px 3px rgba(0,0,0,.35);opacity:.95}
-.report-pin{width:34px;height:34px;display:flex;align-items:center;justify-content:center}
-.report-pin .rdot{width:18px;height:18px;border-radius:50%;border:3px solid #F57F17;box-sizing:border-box;box-shadow:0 1px 3px rgba(0,0,0,.3)}
-.repair-pin{width:44px;height:44px;display:flex;align-items:center;justify-content:center}
-.repair-pin .pin{width:28px;height:28px;border-radius:50%;background:#2E7D32;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;font-size:15px;line-height:1;box-sizing:border-box}
+.builtin-pin{width:26px;height:26px;display:flex;align-items:center;justify-content:center}
+.builtin-pin .bdot{width:14px;height:14px;border-radius:50%;background:#E53935;border:1.5px solid #B71C1C;box-sizing:border-box;box-shadow:0 1px 3px rgba(0,0,0,.35);opacity:.95}
+.report-pin{width:26px;height:26px;display:flex;align-items:center;justify-content:center}
+.report-pin .rdot{width:14px;height:14px;border-radius:50%;border:2px solid #F57F17;box-sizing:border-box;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.repair-pin{width:28px;height:28px;display:flex;align-items:center;justify-content:center}
+.repair-pin .pin{width:20px;height:20px;border-radius:50%;background:#2E7D32;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;font-size:11px;line-height:1;box-sizing:border-box;overflow:hidden}
+html[data-z="mid"] .builtin-pin{width:20px;height:20px}
+html[data-z="mid"] .builtin-pin .bdot{width:11px;height:11px}
+html[data-z="mid"] .report-pin{width:20px;height:20px}
+html[data-z="mid"] .report-pin .rdot{width:11px;height:11px;border-width:1.5px}
+html[data-z="mid"] .repair-pin{width:24px;height:24px}
+html[data-z="mid"] .repair-pin .pin{width:16px;height:16px;font-size:9px}
+html[data-z="far"] .builtin-pin{width:18px;height:18px}
+html[data-z="far"] .builtin-pin .bdot{width:8px;height:8px;border-width:1px}
+html[data-z="far"] .report-pin{width:18px;height:18px}
+html[data-z="far"] .report-pin .rdot{width:8px;height:8px;border-width:1px}
+html[data-z="far"] .repair-pin{width:18px;height:18px}
+html[data-z="far"] .repair-pin .pin{width:10px;height:10px;font-size:0;border-width:1px}
 .repair-pop{min-width:180px;max-width:250px;font-size:13px;line-height:1.5}
 .repair-pop b{font-size:14px}
 .repair-pop .btns{margin-top:8px;display:flex;gap:6px;flex-wrap:wrap}
@@ -47,11 +77,22 @@ html,body{height:100%;margin:0;padding:0;background:#eef0f2;font-family:sans-ser
 .repair-pop a.kakao{background:#F9A825}
 .repair-pop a.geo{background:#2E7D32}
 /* v0.2.2 공유 카메라: 방향 있는 핀은 화살표를 단속 방향으로 회전, 양방향은 ↔ 원형 핀 */
-/* v0.2.3: ▲ 삼각형(삼방향처럼 보임) 대신 위쪽(0°=북)을 향한 굵은 한 방향 SVG 화살표(긴 꼬리+뾰족한 촉)로 교체, 핀 34px */
-.shared-pin{width:34px;height:34px;background:none;border:none}
-.shared-pin .pin{width:34px;height:34px;border-radius:50%;background:#7B1FA2;border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;color:#fff;font-size:19px;font-weight:bold;line-height:1;box-sizing:border-box}
-.shared-pin .pin.both{font-size:19px}
-.shared-pin .arw{display:block;width:24px;height:24px;transform-origin:50% 50%;filter:drop-shadow(0 0 1px rgba(0,0,0,.65))}
+/* v0.3.1 — 공유 카메라 핀: 가까이 24px 미니 카메라+선명한 화살표, 중간 18px, 멀리 10px 심플한 점 */
+.shared-pin{width:30px;height:30px;background:none;border:none;display:flex;align-items:center;justify-content:center}
+.shared-pin .pin{width:24px;height:24px;border-radius:50%;background:#7B1FA2;border:1.5px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:bold;line-height:1;box-sizing:border-box}
+.shared-pin .pin.both{font-size:13px}
+.shared-pin .arw{display:block;width:16px;height:16px;transform-origin:50% 50%;filter:drop-shadow(0 0 1px rgba(0,0,0,.65))}
+html[data-z="mid"] .shared-pin{width:24px;height:24px}
+html[data-z="mid"] .shared-pin .pin{width:18px;height:18px;border-width:1.5px;font-size:10px}
+html[data-z="mid"] .shared-pin .pin.both{font-size:10px}
+html[data-z="mid"] .shared-pin .arw{width:11px;height:11px}
+html[data-z="far"] .shared-pin{width:18px;height:18px}
+html[data-z="far"] .shared-pin .pin{width:10px;height:10px;border-width:1px;font-size:0;box-shadow:0 1px 2px rgba(0,0,0,.35)}
+html[data-z="far"] .shared-pin .pin.both{font-size:0}
+html[data-z="far"] .shared-pin .arw{display:none}
+/* v0.3.1 — 카메라를 탭했을 때 단속 방향으로 그리는 직선 방향선 끝 화살표 (CustomOverlay) */
+.dir-arrow{width:26px;height:26px;pointer-events:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
+.dir-arrow svg{display:block;width:26px;height:26px;transform-origin:50% 50%}
 .shared-pop{min-width:190px;max-width:250px;font-size:13px;line-height:1.55}
 .shared-pop b{font-size:14px}
 .shared-pop .btns{margin-top:10px;display:flex;gap:8px}
@@ -124,12 +165,16 @@ html,body{height:100%;margin:0;padding:0;background:#eef0f2;font-family:sans-ser
     <button type="button" class="primary dim" id="pick2Save">저장하기</button>
   </div>
 </div>
-<div class="legend" id="legend">
-  <div><span class="dot" style="background:#E53935"></span>후면 단속 카메라 (내장)</div>
-  <div><span class="dot" style="background:#7B1FA2"></span>공유 후면 (➤화살표=단속 방향, ↔=양방향)</div>
-  <div><span class="dot" style="background:#FDD835;border:1px solid #F57F17"></span>내 제보 (후면)</div>
-  <div><span class="dot" style="background:#2E7D32"></span>🔧 오토바이 수리점 (설정에서 ON)</div>
-  <div style="color:#666">후면 전용 · 같은 위치(45m 내) 내장은 공유로 대체</div>
+<div id="legendBox">
+  <button type="button" class="legend-chip" id="legendChip" aria-label="범례 펼치기" title="범례 펼치기"><span class="lg-dots"><i style="background:#E53935"></i><i style="background:#7B1FA2"></i></span>범례</button>
+  <div class="legend" id="legend" style="display:none">
+    <div class="legend-head" id="legendHead"><span>범례</span><button type="button" class="lg-close" id="legendClose" aria-label="범례 접기">접기 ×</button></div>
+    <div class="lrow"><span class="dot" style="background:#E53935"></span>후면 단속 카메라 (내장)</div>
+    <div class="lrow"><span class="dot" style="background:#7B1FA2"></span>공유 후면 (➤화살표=단속 방향, ↔=양방향)</div>
+    <div class="lrow"><span class="dot" style="background:#FDD835;border:1px solid #F57F17"></span>내 제보 (후면)</div>
+    <div class="lrow"><span class="dot" style="background:#2E7D32"></span>🔧 오토바이 수리점 (설정에서 ON)</div>
+    <div class="lrow" style="color:#666;white-space:normal">후면 전용 · 같은 위치(45m 내) 내장은 공유로 대체</div>
+  </div>
 </div>
 <div id="err">카카오맵을 불러오지 못했어요 · 인터넷 연결을 확인해 주세요</div>
 <script>
@@ -148,6 +193,13 @@ var sharedCams = [];
 var meMarker = null, meNode = null, meAccCircle = null, meArrowEl = null, followMe = true, followBeforePick = true;
 // v0.3.0 — 핀 팝업: Kakao CustomOverlay 하나를 모든 핀에 재사용한다 (핀을 탭하면 그 핀 위에 흰 카드가 뜸)
 var popupOverlay = null, popupMeta = null;
+// v0.3.1 — 줌 레벨(level)에 따른 마커 크기 단계: near(<=3) / mid(4~6) / far(>=7)
+var zoomBucketNow = 'near', zoomRaf = 0;
+// v0.3.1 — 카메라 탭 시 단속 방향 직선 방향선(180m + 화면 최소 길이) 상태
+var dirCam = null, dirPolylines = [], dirArrows = [];
+var DIR_BASE_M = 180, DIR_MIN_PX = 60, DIR_MAX_M = 1500;
+// v0.3.1 — 왼쪽 아래 범례: 기본 접힘(legendOpen=false)
+var legendOpen = false;
 // v0.3.0 — 길게 누르기(롱프레스)로 새 카메라 추가: 직후에 따라오는 지도 click 한 번은 무시한다
 var suppressClickUntil = 0;
 // v0.2.4 — 2단계 위치·방향 선택기 상태
@@ -232,6 +284,7 @@ function onSdkLoaded(){
     if (typeof kakao === 'undefined' || !kakao.maps || !kakao.maps.Map) throw new Error('kakao maps unavailable');
     map = new kakao.maps.Map(document.getElementById('map'), { center: LL(37.5048, 127.0901), level: MAP_LEVEL_STREET });
     addMapListeners();
+    applyZoomLevel();
     ready = true;
     hideSdkError();
     if (pendingReports) { var pr = pendingReports; pendingReports = null; applyReports(pr); }
@@ -257,6 +310,9 @@ function addMapListeners(){
   });
   // Leaflet moveend → Kakao idle (이동·확대가 끝난 뒤). 수리점 레이어가 켜져 있으면 새 중심 주변을 다시 조회
   ev.addListener(map, 'idle', function(){ onMapIdle(); });
+  // v0.3.1 — 줌 레벨이 바뀔 때마다 마커 크기(html[data-z])와 열린 방향선 길이를 갱신한다
+  ev.addListener(map, 'zoom_changed', scheduleZoomUpdate);
+  ev.addListener(map, 'zoomend', scheduleZoomUpdate);
   // v0.2.4 — 지도 탭: 선택기가 켜져 있으면 1단계=핀 위치 이동, 2단계=단속 방향 찍기. 평소엔 열린 팝업을 닫는다.
   ev.addListener(map, 'click', function(me){
     if (Date.now() < suppressClickUntil) { suppressClickUntil = 0; return; }
@@ -335,6 +391,7 @@ function onMapLongPress(clientX, clientY){
 // 수리점 레이어: 지도 이동이 멈추면(Leaflet moveend) 새 중심 주변을 조회
 function onMapIdle(){
   if (!ready || !map) return;
+  applyZoomLevel();
   if (!repairEnabled) return;
   var c = map.getCenter();
   var la = c.getLat(), lo = c.getLng();
@@ -370,6 +427,7 @@ function showPopup(lat, lng, html, meta){
   if (!ready || !map) return;
   lat = Number(lat); lng = Number(lng);
   if (!isFinite(lat) || !isFinite(lng)) return;
+  clearDirectionLine(); // v0.3.1 — 다른 카메라를 열면 이전 방향선은 지운다
   var wrap = document.createElement('div');
   wrap.className = 'rc-pop-wrap rc-ov';
   wrap.innerHTML = '<div class="rc-pop">' + html + '</div>';
@@ -390,6 +448,113 @@ function showPopup(lat, lng, html, meta){
 function closePopup(){
   if (popupOverlay) { try { popupOverlay.setMap(null); } catch (e) {} }
   popupMeta = null;
+  clearDirectionLine(); // v0.3.1 — 팝업을 닫으면 단속 방향선도 함께 지운다
+}
+
+// ── v0.3.1: 줌 레벨 연동 마커 크기 ──
+function zoomBucketOf(level){
+  if (level >= 7) return 'far';
+  if (level >= 4) return 'mid';
+  return 'near';
+}
+
+function applyZoomLevel(){
+  if (!map) return;
+  var b;
+  try { b = zoomBucketOf(Number(map.getLevel())); } catch (e) { return; }
+  zoomBucketNow = b;
+  if (document.documentElement.getAttribute('data-z') !== b) {
+    document.documentElement.setAttribute('data-z', b);
+  }
+}
+
+function scheduleZoomUpdate(){
+  if (zoomRaf) return;
+  zoomRaf = requestAnimationFrame(function(){
+    zoomRaf = 0;
+    applyZoomLevel();
+    if (dirCam) drawDirectionLine(dirCam); // 열린 방향선을 현재 축척에 맞게 다시 그린다
+  });
+}
+
+// ── v0.3.1: 카메라 탭 시 직선 방향선 + 화살표 ──
+function removeDirOverlays(){
+  for (var i = 0; i < dirPolylines.length; i++) { try { dirPolylines[i].setMap(null); } catch (e) {} }
+  for (var j = 0; j < dirArrows.length; j++) { try { dirArrows[j].setMap(null); } catch (e) {} }
+  dirPolylines = []; dirArrows = [];
+}
+
+function clearDirectionLine(){
+  dirCam = null;
+  removeDirOverlays();
+}
+
+function pixelDistM(lat1, lng1, lat2, lng2){
+  try {
+    var proj = map.getProjection();
+    var p1 = proj.containerPointFromCoords(LL(lat1, lng1));
+    var p2 = proj.containerPointFromCoords(LL(lat2, lng2));
+    var dx = p2.x - p1.x, dy = p2.y - p1.y;
+    return Math.sqrt(dx * dx + dy * dy);
+  } catch (e) { return 0; }
+}
+
+// 양방향(heading 없음)일 때 도로 축을 추정한다: 250m 안의 방향 있는 공유 카메라 각도, 없으면 동서(90°) 기본값
+function dirAxisFor(c){
+  if (c && c.h !== null && c.h !== undefined && c.h !== '' && isFinite(Number(c.h))) return Number(c.h);
+  var best = null, bd = 1e9;
+  for (var i = 0; i < sharedCams.length; i++) {
+    var s = sharedCams[i];
+    if (!isRearShared(s) || s.h === null || s.h === undefined || s.h === '' || !isFinite(Number(s.h))) continue;
+    var d = hav(c.a, c.o, s.a, s.o);
+    if (d > 1 && d <= 250 && d < bd) { bd = d; best = Number(s.h); }
+  }
+  return best === null ? 90 : best;
+}
+
+function addDirLine(lat, lng, headingDeg, distM){
+  var end = destPoint(lat, lng, headingDeg, distM);
+  var path = [LL(lat, lng), LL(end[0], end[1])];
+  // 반통통 도로 느낌의 얇은 띠 + 흰 테두리 + 보라 중심 실선
+  dirPolylines.push(new kakao.maps.Polyline({ map: map, path: path, strokeWeight: 16, strokeColor: '#7B1FA2', strokeOpacity: 0.18, strokeStyle: 'solid', zIndex: 640 }));
+  dirPolylines.push(new kakao.maps.Polyline({ map: map, path: path, strokeWeight: 8, strokeColor: '#ffffff', strokeOpacity: 0.85, strokeStyle: 'solid', zIndex: 641 }));
+  dirPolylines.push(new kakao.maps.Polyline({ map: map, path: path, strokeWeight: 4, strokeColor: '#7B1FA2', strokeOpacity: 0.95, strokeStyle: 'solid', zIndex: 642 }));
+  var node = document.createElement('div');
+  node.className = 'dir-arrow';
+  node.innerHTML = '<svg viewBox="0 0 28 28" aria-hidden="true"><g transform="rotate(' + Number(headingDeg).toFixed(1) + ' 14 14)">'
+      + '<path d="M14 2 L26.5 24.5 L14 18.5 L1.5 24.5 Z" fill="#7B1FA2" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/></g></svg>';
+  var ov = new kakao.maps.CustomOverlay({ map: map, position: LL(end[0], end[1]), content: node, xAnchor: 0.5, yAnchor: 0.5, zIndex: 650, clickable: false });
+  makeClickThrough(node);
+  dirArrows.push(ov);
+}
+
+function drawDirectionLine(c){
+  removeDirOverlays();
+  if (!ready || !map || !c) return;
+  var lat = Number(c.a), lng = Number(c.o);
+  if (!isFinite(lat) || !isFinite(lng)) return;
+  dirCam = c;
+  var baseAxis = dirAxisFor(c);
+  var both = !(c.h !== null && c.h !== undefined && c.h !== '' && isFinite(Number(c.h)));
+  // 180m가 현재 축척에서 너무 짧으면 화면상 약 60px 이상이 되도록 늘린다(최대 1.5km)
+  var px = pixelDistM(lat, lng, destPoint(lat, lng, baseAxis, DIR_BASE_M)[0], destPoint(lat, lng, baseAxis, DIR_BASE_M)[1]);
+  var distM = DIR_BASE_M;
+  if (px > 0 && px < DIR_MIN_PX) distM = Math.min(DIR_MAX_M, DIR_BASE_M * DIR_MIN_PX / px);
+  addDirLine(lat, lng, baseAxis, distM);
+  if (both) addDirLine(lat, lng, baseAxis + 180, distM);
+}
+
+// ── v0.3.1: 범례 접기/펼치기 ──
+function setLegendOpen(open){
+  legendOpen = !!open;
+  var chip = document.getElementById('legendChip');
+  var card = document.getElementById('legend');
+  if (chip) chip.style.display = legendOpen ? 'none' : 'inline-flex';
+  if (card) card.style.display = legendOpen ? 'block' : 'none';
+}
+
+function toggleLegend(){
+  setLegendOpen(!legendOpen);
 }
 
 // 핀이 화면 가장자리(위·왼쪽·오른쪽)에 붙어 있으면 팝업 카드가 잘리지 않게 지도를 살짝 민다 (Leaflet popup autoPan 대체)
@@ -480,8 +645,8 @@ function setMePosition(lat, lng, headingDeg, accuracyM){
     var node = document.createElement('div');
     node.className = 'me-wrap';
     node.innerHTML = '<div class="me-halo"></div>'
-        + '<div class="me-arrow" style="display:none"><svg viewBox="0 0 64 64" aria-hidden="true">'
-        + '<path d="M32 3 L46 33 L32 26 L18 33 Z" fill="#1E88E5" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round"/>'
+        + '<div class="me-arrow" style="display:none"><svg viewBox="0 0 24 24" aria-hidden="true">'
+        + '<path d="M12 1.5 L19.2 20.5 L12 17 L4.8 20.5 Z" fill="#1E88E5" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/>'
         + '</svg></div><div class="me-dot"></div>';
     meArrowEl = node.querySelector('.me-arrow');
     meNode = node;
@@ -621,6 +786,8 @@ function sharedPopup(c){
 
 function openSharedPopup(c){
   showPopup(c.a, c.o, sharedPopup(c), {kind:'shared', id: c.i});
+  // v0.3.1 — 방향 정보가 있으면(양방향은 양쪽) 단속 방향 직선 방향선 + 화살표를 그린다
+  drawDirectionLine(c);
 }
 
 function applyShared(){
@@ -826,11 +993,11 @@ function showPickStep(step){
   var p1 = document.getElementById('pick1');
   var p2 = document.getElementById('pick2');
   var nd = document.getElementById('pickNudge');
-  var lg = document.getElementById('legend');
+  var lgBox = document.getElementById('legendBox');
   if (p1) p1.style.display = (step === 1) ? 'block' : 'none';
   if (p2) p2.style.display = (step === 2) ? 'block' : 'none';
   if (nd) nd.style.display = (step === 1) ? 'flex' : 'none';
-  if (lg) lg.style.display = picker.on ? 'none' : 'block';
+  if (lgBox) lgBox.style.display = picker.on ? 'none' : 'block';
   setOverlayForPick(!!picker.on);
   if (picker.marker) {
     // 1단계에서만 핀을 끌어 옮길 수 있다 (2단계는 방향 찍기)
@@ -998,11 +1165,12 @@ function endPicker(keepPaused){
   var p1 = document.getElementById('pick1');
   var p2 = document.getElementById('pick2');
   var nd = document.getElementById('pickNudge');
-  var lg = document.getElementById('legend');
+  var lgBox = document.getElementById('legendBox');
   if (p1) p1.style.display = 'none';
   if (p2) p2.style.display = 'none';
   if (nd) nd.style.display = 'none';
-  if (lg) lg.style.display = 'block';
+  if (lgBox) lgBox.style.display = 'block';
+  setLegendOpen(legendOpen); // v0.3.1 — 선택기 전에 열어 둔 범례 접힘/펼침 상태 그대로 복원
   setOverlayForPick(false);
   // v0.2.5 — 선택 전에 자동 추적 중이었으면 다시 켠다
   // v0.2.6 — keepPaused=true(먼 내장 카메라 수정 등)면 추적을 꺼 둔 채로 둔다
@@ -1136,8 +1304,14 @@ function wireControls(){
     if (window.AndroidShared && window.AndroidShared.openSettings) window.AndroidShared.openSettings();
   });
   b = document.getElementById('fabFollow'); if (b) b.addEventListener('click', onFollowFab);
+  // v0.3.1 — 범례 칩·접기 버튼
+  b = document.getElementById('legendChip'); if (b) b.addEventListener('click', function(){ setLegendOpen(true); });
+  b = document.getElementById('legendClose'); if (b) b.addEventListener('click', function(ev){ ev.stopPropagation(); setLegendOpen(false); });
+  b = document.getElementById('legendHead'); if (b) b.addEventListener('click', function(){ setLegendOpen(false); });
 }
 wireControls();
+setLegendOpen(false);
+document.documentElement.setAttribute('data-z', 'near');
 
 window.setData = setData;
 window.setReports = setReports;
@@ -1159,6 +1333,9 @@ window.updateMyLocation = updateMyLocation;
 window.onFollowFab = onFollowFab;
 window.closePopup = closePopup;
 window.nudgePick = nudgePick;
+window.setLegendOpen = setLegendOpen;
+window.toggleLegend = toggleLegend;
+window.clearDirectionLine = clearDirectionLine;
 // v0.3.0 — SDK 스크립트 로드 시작 (autoload=false → 로더 onload → kakao.maps.load → onSdkLoaded)
 bootSdk();
 </script>
