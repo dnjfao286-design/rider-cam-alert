@@ -43,7 +43,8 @@ import java.util.Locale
 /** Shows nearby cameras (within 4 km) on a Leaflet/OSM map: red = 후면, blue = 일반.
  *  v0.2.1: optional 🔧 motorcycle repair shop layer (default OFF, persisted).
  *  v0.2.2: 실시간 공유 카메라(방향별) — 지도 탭/길게 누르기/현재 위치로 추가, 핀 팝업에서 수정·삭제, 새로고침.
- *  v0.2.3: 한 방향 SVG 화살표 핀 · 공유 카메라와 겹치는 내장 마커 숨김 · 지도가 열려 있는 동안 30초 주기 자동 새로고침. */
+ *  v0.2.3: 한 방향 SVG 화살표 핀 · 공유 카메라와 겹치는 내장 마커 숨김 · 지도가 열려 있는 동안 30초 주기 자동 새로고침.
+ *  v0.2.4: 지도에서 찍는 2단계 위치·방향 선택기(추가·수정 공용 — 핀 드래그/탭 → 방향 탭 또는 ↔ 양방향 → 확인 시트 저장). */
 class MapActivity : Activity() {
     companion object {
         /** v0.2.3 — 지도 화면이 보이는 동안의 공유 카메라 자동 새로고침 주기(30초). */
@@ -56,7 +57,7 @@ class MapActivity : Activity() {
     private lateinit var addBtn: Button
     private var baseMsg = ""
     private var pageLoaded = false
-    private var addMode = false
+    @Volatile private var pickerActive = false
     private var builtinN = -1
 
     private var repairOn = false
@@ -153,7 +154,11 @@ class MapActivity : Activity() {
         }
 
         addBtn = smallBtn("＋ 카메라 추가", "#8E24AA", Color.WHITE)
-        addBtn.setOnClickListener { toggleAddMode() }
+        addBtn.setOnClickListener {
+            // v0.2.4 — 지도 선택기 1단계 시작(현재 위치를 알면 그 자리, 모르면 지도 중심)
+            val here = currentLocation()
+            openAddPicker(here?.first, here?.second)
+        }
         shareRow.addView(addBtn)
 
         val addHereBtn = smallBtn("📍 현재 위치에 추가", "#8E24AA", Color.WHITE)
@@ -219,6 +224,16 @@ class MapActivity : Activity() {
         // v0.2.3 — 화면을 벗어나면 자동 새로고침 중지(배터리·데이터 절약)
         sharedRefreshHandler.removeCallbacks(sharedRefreshRunnable)
         super.onPause()
+    }
+
+    /** v0.2.4 — 지도 선택기(1·2단계)가 켜져 있으면 뒤로가기로 선택기만 닫고, 아니면 지도 화면을 닫는다. */
+    override fun onBackPressed() {
+        if (pickerActive) {
+            web.evaluateJavascript("window.cancelPicker()", null)
+            pickerActive = false
+        } else {
+            super.onBackPressed()
+        }
     }
 
     override fun onDestroy() {
@@ -406,7 +421,7 @@ class MapActivity : Activity() {
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
             c.setRequestProperty("Accept", "application/json")
-            c.setRequestProperty("User-Agent", "rider-cam-alert/0.2.3 (Android; repair-shop layer)")
+            c.setRequestProperty("User-Agent", "rider-cam-alert/0.2.4 (Android; repair-shop layer)")
             val body = "data=" + URLEncoder.encode(query, "UTF-8")
             c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = c.responseCode
@@ -641,23 +656,26 @@ class MapActivity : Activity() {
         }
     }
 
-    private fun updateAddBtn() {
-        if (addMode) {
-            addBtn.text = "✖ 추가 취소"
-            addBtn.setBackgroundColor(Color.parseColor("#D84315"))
-        } else {
-            addBtn.text = "＋ 카메라 추가"
-            addBtn.setBackgroundColor(Color.parseColor("#8E24AA"))
+    /** v0.2.4 — 지도 선택기 1단계(위치 찍기)를 시작한다. lat/lng 가 null 이면 지도 중심에서 시작. */
+    private fun openAddPicker(lat: Double?, lng: Double?) {
+        if (!pageLoaded) {
+            Toast.makeText(this, "지도를 아직 불러오는 중이에요. 잠시 후 다시 눌러 주세요", Toast.LENGTH_SHORT).show()
+            return
         }
+        val la = if (lat == null) "null" else String.format(Locale.US, "%.6f", lat)
+        val lo = if (lng == null) "null" else String.format(Locale.US, "%.6f", lng)
+        web.evaluateJavascript("window.startAddPicker($la,$lo)", null)
     }
 
-    private fun toggleAddMode() {
-        addMode = !addMode
-        updateAddBtn()
-        if (pageLoaded) web.evaluateJavascript("window.setAddMode($addMode)", null)
-        if (addMode) {
-            Toast.makeText(this, "지도에서 카메라 위치를 탭하거나 길게 눌러 주세요", Toast.LENGTH_SHORT).show()
+    /** v0.2.4 — 핀 팝업 [✏ 수정] → 그 카메라의 현재 위치·방향에서 시작하는 지도 선택기. */
+    private fun openEditPicker(cam: SharedCam) {
+        if (!pageLoaded) {
+            Toast.makeText(this, "지도를 아직 불러오는 중이에요. 잠시 후 다시 눌러 주세요", Toast.LENGTH_SHORT).show()
+            return
         }
+        val h = cam.headingDeg?.toString() ?: "null"
+        val js = "window.startEditPicker(${jsStr(cam.id)},${fmt6(cam.lat)},${fmt6(cam.lng)},$h)"
+        web.evaluateJavascript(js, null)
     }
 
     private fun addAtHere() {
@@ -666,21 +684,50 @@ class MapActivity : Activity() {
             Toast.makeText(this, "현재 위치를 알 수 없어요. 위치 권한을 허용해 주세요", Toast.LENGTH_LONG).show()
             return
         }
-        addMode = false
-        updateAddBtn()
-        if (pageLoaded) web.evaluateJavascript("window.setAddMode(false)", null)
-        showSharedDialog(null, here.first, here.second)
+        openAddPicker(here.first, here.second)
     }
 
-    /** JS bridge — 지도 탭/길게 누르기로 추가, 팝업에서 수정·삭제. */
+    /** JS bridge — 지도 선택기 상태·저장 요청, 팝업에서 수정·삭제. */
     private inner class SharedBridge {
+        /** JS 선택기(1·2단계)가 켜지고 꺼질 때 알려 준다 → 뒤로가기 처리용. */
         @JavascriptInterface
-        fun pickAdd(lat: Double, lng: Double) {
+        fun pickState(active: Boolean) {
+            runOnUiThread { pickerActive = active }
+        }
+
+        @JavascriptInterface
+        fun pickCancelled() {
+            runOnUiThread { pickerActive = false }
+        }
+
+        /** v0.2.4 — 2단계(방향 찍기/양방향)에서 [저장하기] 를 누르면 호출. 짧은 확인 시트를 띄운다. */
+        @JavascriptInterface
+        fun prepareSave(payload: String) {
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
-                addMode = false
-                updateAddBtn()
-                showSharedDialog(null, lat, lng)
+                try {
+                    val o = JSONObject(payload)
+                    val mode = o.optString("mode", "add")
+                    val id = o.optString("id", "")
+                    val lat = o.optDouble("lat", Double.NaN)
+                    val lng = o.optDouble("lng", Double.NaN)
+                    if (lat.isNaN() || lng.isNaN()) {
+                        Toast.makeText(this@MapActivity, "위치를 읽지 못했어요. 다시 찍어 주세요", Toast.LENGTH_SHORT).show()
+                        return@runOnUiThread
+                    }
+                    val heading: Int? = if (o.isNull("heading")) null else {
+                        val h = o.optInt("heading", -1)
+                        if (h in 0..359) h else null
+                    }
+                    val existing = if (mode == "edit") SharedCamStore.cams.firstOrNull { it.id == id } else null
+                    if (mode == "edit" && existing == null) {
+                        Toast.makeText(this@MapActivity, "카메라 정보를 찾을 수 없어요. 새로고침 후 다시 시도해 주세요", Toast.LENGTH_SHORT).show()
+                        return@runOnUiThread
+                    }
+                    showSaveConfirmDialog(existing, lat, lng, heading)
+                } catch (_: Exception) {
+                    Toast.makeText(this@MapActivity, "저장 정보를 읽지 못했어요. 다시 시도해 주세요", Toast.LENGTH_SHORT).show()
+                }
             }
         }
 
@@ -692,7 +739,7 @@ class MapActivity : Activity() {
                 if (cam == null) {
                     Toast.makeText(this@MapActivity, "카메라 정보를 찾을 수 없어요. 새로고침 후 다시 시도해 주세요", Toast.LENGTH_SHORT).show()
                 } else {
-                    showSharedDialog(cam, cam.lat, cam.lng)
+                    openEditPicker(cam)
                 }
             }
         }
@@ -707,12 +754,16 @@ class MapActivity : Activity() {
     }
 
     private fun headingDesc(h: Int?): String {
-        if (h == null) return "양방향"
+        if (h == null) return "↔ 양방향 (모든 방향 알림)"
         val names = arrayOf("북", "북동", "동", "남동", "남", "남서", "서", "북서")
         return "${h}° · ${names[Math.round(h / 45.0).toInt() % 8]}"
     }
 
-    private fun showSharedDialog(existing: SharedCam?, lat: Double, lng: Double) {
+    /**
+     * v0.2.4 — 3단계: 지도에서 고른 위치·방향을 짧게 확인하고 저장하는 시트.
+     *  구분(후면/일반, 수정 시 기존 값 유지) · 방향/위치 메모(수정 시 기존 값) · 작성자(앱에 기억) → [저장].
+     */
+    private fun showSaveConfirmDialog(existing: SharedCam?, lat: Double, lng: Double, heading: Int?) {
         val isEdit = existing != null
         val scroll = ScrollView(this)
         val box = LinearLayout(this)
@@ -720,11 +771,12 @@ class MapActivity : Activity() {
         box.setPadding(dp(20), dp(10), dp(20), dp(6))
         scroll.addView(box)
 
-        val loc = TextView(this)
-        loc.text = String.format(Locale.US, "위치 %.5f, %.5f", lat, lng)
-        loc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-        loc.setTextColor(Color.parseColor("#777777"))
-        box.addView(loc)
+        val summary = TextView(this)
+        summary.text = String.format(Locale.US, "📍 위치 %.6f, %.6f", lat, lng) + "\n🧭 방향 " + headingDesc(heading)
+        summary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        summary.setTextColor(Color.parseColor("#6A1B9A"))
+        summary.setPadding(0, 0, 0, dp(4))
+        box.addView(summary)
 
         fun section(text: String) {
             val t = TextView(this)
@@ -754,7 +806,6 @@ class MapActivity : Activity() {
             return e
         }
 
-        // 구분
         section("구분")
         val rgType = RadioGroup(this)
         rgType.orientation = RadioGroup.HORIZONTAL
@@ -765,144 +816,22 @@ class MapActivity : Activity() {
         if (existing?.camType == "normal") rbNormal.isChecked = true else rbRear.isChecked = true
         box.addView(rgType)
 
-        // 단속 방향 (필수) — v0.2.3: 방향을 지정하지 않으면 제보·추가할 수 없다(양방향 선택 없음)
-        section("단속 방향 (필수 · 이 방향으로 달릴 때만 알림)")
-
-        val headingEdit = EditText(this)
-        headingEdit.inputType = InputType.TYPE_CLASS_NUMBER
-        headingEdit.hint = "각도 0~359 (0=북, 90=동, 180=남, 270=서)"
-        headingEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        headingEdit.setSingleLine(true)
-        val hInit = existing?.headingDeg
-        if (hInit != null) headingEdit.setText(hInit.toString())
-        box.addView(headingEdit, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-
-        val preview = TextView(this)
-        preview.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        preview.setTextColor(Color.parseColor("#6A1B9A"))
-        box.addView(preview)
-
-        fun currentHeading(): Int? {
-            val h = headingEdit.text.toString().trim().toIntOrNull() ?: return null
-            return if (h in 0..359) h else null
-        }
-
-        fun updatePreview() {
-            val h = currentHeading()
-            if (h == null) {
-                preview.setTextColor(Color.parseColor("#C62828"))
-                preview.text = "방향을 선택하세요 — 아래 8방위 버튼 · 현재 진행 방향 · 또는 0~359 직접 입력 (방향 없이는 등록 불가)"
-            } else {
-                preview.setTextColor(Color.parseColor("#6A1B9A"))
-                preview.text = "선택한 각도: ${headingDesc(h)}"
-            }
-        }
-
-        fun setHeading(deg: Int) {
-            val d = ((deg % 360) + 360) % 360
-            headingEdit.setText(d.toString())
-            headingEdit.setSelection(headingEdit.text.length)
-            updatePreview()
-        }
-
-        headingEdit.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                updatePreview()
-            }
-        })
-
-        // v0.2.3 — 지금 GPS 진행 방향을 한 번에 채워 넣는 버튼(주행 중이면 바로 사용 가능)
-        val gpsDirBtn = Button(this)
-        gpsDirBtn.text = "🧭 현재 진행 방향 사용"
-        gpsDirBtn.isAllCaps = false
-        gpsDirBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-        gpsDirBtn.minWidth = 0
-        gpsDirBtn.setOnClickListener {
-            val h = currentRiderHeadingDeg()
-            if (h == null) {
-                Toast.makeText(this, "지금은 진행 방향을 알 수 없어요 — 8방위 버튼이나 각도를 직접 선택해 주세요", Toast.LENGTH_SHORT).show()
-            } else {
-                setHeading(h)
-                Toast.makeText(this, "현재 진행 방향 ${headingDesc(h)} 선택", Toast.LENGTH_SHORT).show()
-            }
-        }
-        val lpG = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46))
-        lpG.topMargin = dp(4)
-        box.addView(gpsDirBtn, lpG)
-
-        // 8방위 버튼 (2줄 × 4개)
-        val dirNames = arrayOf("북", "북동", "동", "남동", "남", "남서", "서", "북서")
-        for (row in 0 until 2) {
-            val rowView = LinearLayout(this)
-            rowView.orientation = LinearLayout.HORIZONTAL
-            for (col in 0 until 4) {
-                val idx = row * 4 + col
-                val deg = idx * 45
-                val b = Button(this)
-                b.text = "${dirNames[idx]} $deg°"
-                b.isAllCaps = false
-                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                b.setPadding(0, 0, 0, 0)
-                b.minWidth = 0
-                b.setOnClickListener { setHeading(deg) }
-                val lp = LinearLayout.LayoutParams(0, dp(46), 1f)
-                if (col > 0) lp.leftMargin = dp(3)
-                rowView.addView(b, lp)
-            }
-            box.addView(rowView)
-        }
-
-        // 미세 각도 조정 ±15°
-        val fineRow = LinearLayout(this)
-        fineRow.orientation = LinearLayout.HORIZONTAL
-        val minus = Button(this)
-        minus.text = "−15°"
-        minus.isAllCaps = false
-        minus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-        minus.minWidth = 0
-        minus.setOnClickListener { setHeading((currentHeading() ?: 0) - 15) }
-        val plus = Button(this)
-        plus.text = "+15°"
-        plus.isAllCaps = false
-        plus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-        plus.minWidth = 0
-        plus.setOnClickListener { setHeading((currentHeading() ?: 0) + 15) }
-        val lpM = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        lpM.topMargin = dp(4)
-        fineRow.addView(minus, lpM)
-        val lpP = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        lpP.leftMargin = dp(6)
-        lpP.topMargin = dp(4)
-        fineRow.addView(plus, lpP)
-        box.addView(fineRow)
-
-        section("방향 메모 (선택) — 예: 천호 방향, 서하남IC 방향")
-        val dirMemo = mkEdit("예: 천호 방향", existing?.directionLabel ?: "")
-        section("위치 메모 (선택) — 예: 길동사거리")
-        val locMemo = mkEdit("예: 길동사거리", existing?.memo ?: "")
+        section("방향 메모 (선택) — 예: 잠실 방향, 천호 방향")
+        val dirMemo = mkEdit("예: 잠실 방향", existing?.directionLabel ?: "")
+        section("위치 메모 (선택) — 예: 배명사거리")
+        val locMemo = mkEdit("예: 배명사거리", existing?.memo ?: "")
         section("작성자 (선택, 앱에 기억)")
         val reporter = mkEdit("예: 정승우", existing?.reporter?.takeIf { it.isNotBlank() } ?: Prefs.sharedReporter(this))
 
-        updatePreview()
-
         val builder = AlertDialog.Builder(this)
-            .setTitle(if (isEdit) "✏ 공유 카메라 수정" else "＋ 공유 카메라 추가")
+            .setTitle(if (isEdit) "✏ 수정 저장" else "＋ 추가 저장")
             .setView(scroll)
             .setNegativeButton("취소", null)
-            .setPositiveButton(if (isEdit) "수정" else "추가", null)
-        if (isEdit) builder.setNeutralButton("🗑 삭제", null)
+            .setPositiveButton("저장", null)
         val dlg = builder.create()
         dlg.setOnShowListener {
             dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val camType = if (rbNormal.isChecked) "normal" else "rear"
-                // v0.2.3 — 방향은 필수. 비어 있거나 0~359 밖이면 저장하지 않고 알려 준다.
-                val heading = currentHeading()
-                if (heading == null) {
-                    Toast.makeText(this, "방향을 선택해야 등록할 수 있어요 — 8방위 버튼, 현재 진행 방향, 또는 각도 입력", Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
                 val dl = dirMemo.text.toString().trim()
                 val memo = locMemo.text.toString().trim()
                 val rp = reporter.text.toString().trim()
@@ -910,19 +839,13 @@ class MapActivity : Activity() {
                 dlg.dismiss()
                 saveShared(existing, lat, lng, camType, heading, dl, memo, rp)
             }
-            if (isEdit && existing != null) {
-                dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                    dlg.dismiss()
-                    confirmDeleteShared(existing.id)
-                }
-            }
         }
         dlg.show()
     }
 
     private fun saveShared(
         existing: SharedCam?, lat: Double, lng: Double, camType: String,
-        headingDeg: Int, directionLabel: String, memo: String, reporter: String
+        headingDeg: Int?, directionLabel: String, memo: String, reporter: String
     ) {
         val app = applicationContext
         val msg = if (existing == null) "공유 카메라에 추가했어요 · 지금 모두에게 반영돼요" else "공유 카메라를 수정했어요 · 지금 모두에게 반영돼요"
@@ -936,6 +859,9 @@ class MapActivity : Activity() {
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 if (res.ok) {
+                    // v0.2.4 — 저장 성공: 지도 선택기(1·2단계)를 닫고 공유 핀·내장 마커 억제를 바로 갱신
+                    web.evaluateJavascript("window.endPicker()", null)
+                    pickerActive = false
                     pushSharedToMap()
                     refreshInfo()
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()

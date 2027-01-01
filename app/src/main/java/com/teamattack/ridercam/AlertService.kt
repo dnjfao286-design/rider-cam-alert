@@ -14,13 +14,18 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 
 fun hasFineLocation(c: Context): Boolean =
@@ -43,6 +48,9 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
         private const val NOTIF_FG = 1001
         private const val NOTIF_ALERT = 1002
 
+        /** v0.2.4 — TTS 완료 콜백이 오지 않아도 일시적 오디오 포커스를 반드시 돌려주는 시간 한도. */
+        private const val FOCUS_TIMEOUT_MS = 15_000L
+
         @Volatile
         var isRunning = false
 
@@ -64,6 +72,10 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingSpeech: String? = null
+    // v0.2.4 — 내비게이션 안내 오디오 속성 + 일시적 오디오 포커스 + 통화 중 진동 보조
+    private var focusRequest: AudioFocusRequest? = null
+    private var focusHeld = false
+    private val focusTimeoutRunnable = Runnable { abandonTransientFocus() }
     private var paused = false
     private var updatesOn = false
     private var lastLoc: Location? = null
@@ -163,6 +175,7 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         stopLocationUpdates()
         stopWeatherLoop()
+        abandonTransientFocus()
         try {
             tts?.shutdown()
         } catch (_: Exception) {
@@ -180,12 +193,29 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
             val t = tts ?: return
             try {
                 t.setLanguage(Locale.KOREAN)
-                t.setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
+                t.setAudioAttributes(guidanceAttributes())
+                // v0.2.4 — 안내 음성이 끝나면(또는 오류·중단 시) 일시적 오디오 포커스를 바로 돌려준다.
+                t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                    }
+
+                    override fun onDone(utteranceId: String?) {
+                        mainHandler.post { abandonTransientFocus() }
+                    }
+
+                    override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                        mainHandler.post { abandonTransientFocus() }
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        mainHandler.post { abandonTransientFocus() }
+                    }
+
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        mainHandler.post { abandonTransientFocus() }
+                    }
+                })
             } catch (_: Exception) {
             }
             ttsReady = true
@@ -195,18 +225,87 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
+    /** v0.2.4 — 내비게이션 안내와 같은 오디오 속성(USAGE_ASSISTANCE_NAVIGATION_GUIDANCE + CONTENT_TYPE_SPEECH). */
+    private fun guidanceAttributes(): AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
     private fun speak(text: String) {
+        // v0.2.4 — 통화 중이면 블루투스 HFP가 TTS를 막아도 진동으로 먼저 알린다.
+        vibrateIfInCall()
         val t = tts
         if (t != null && ttsReady) {
             try {
+                // v0.2.4 — KEY_PARAM_STREAM(STREAM_MUSIC) 지정을 제거해 onInit에서 설정한 내비게이션 안내 오디오 속성이 그대로 쓰이게 한다.
+                requestTransientFocus()
                 val params = Bundle()
-                params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
                 params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, Prefs.volume(this) / 100f)
                 t.speak(text, TextToSpeech.QUEUE_ADD, params, "camera-alert")
             } catch (_: Exception) {
             }
         } else {
             pendingSpeech = text
+        }
+    }
+
+    /**
+     * v0.2.4 — 잠시 동안 다른 오디오(음악·내비)를 낮추고(DUCK) 안내 음성을 들려줄 수 있게
+     * AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK 로 일시적 오디오 포커스를 요청한다. UtteranceProgressListener onDone/onError
+     * 또는 FOCUS_TIMEOUT_MS 후에 포커스를 돌려준다.
+     */
+    private fun requestTransientFocus() {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(guidanceAttributes())
+                .setAcceptsDelayedFocusGain(false)
+                .setOnAudioFocusChangeListener { }
+                .build()
+                .also { focusRequest = it }
+            val res = am.requestAudioFocus(req)
+            if (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                focusHeld = true
+                mainHandler.removeCallbacks(focusTimeoutRunnable)
+                mainHandler.postDelayed(focusTimeoutRunnable, FOCUS_TIMEOUT_MS)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun abandonTransientFocus() {
+        mainHandler.removeCallbacks(focusTimeoutRunnable)
+        if (!focusHeld) return
+        focusHeld = false
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            val req = focusRequest ?: return
+            am.abandonAudioFocusRequest(req)
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * v0.2.4 — 통화 중(MODE_IN_CALL / MODE_IN_COMMUNICATION)에는 TTS가 블루투스 HFP 등에 막힐 수 있어
+     * 짧고 구분되는 진동 패턴으로 단속카메라를 알린다. VIBRATE 권한이 없거나 진동 모터가 없으면 조용히 넘어간다.
+     */
+    private fun vibrateIfInCall() {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            val mode = am.mode
+            if (mode != AudioManager.MODE_IN_CALL && mode != AudioManager.MODE_IN_COMMUNICATION) return
+            if (checkSelfPermission(Manifest.permission.VIBRATE) != PackageManager.PERMISSION_GRANTED) return
+            val vibe: Vibrator? = if (Build.VERSION.SDK_INT >= 31) {
+                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            if (vibe == null || !vibe.hasVibrator()) return
+            // 길게-짧게-길게-짧게-더 길게 (0.28s / 0.12s / 0.28s / 0.12s / 0.55s) — 일반 알림과 구분되는 통화 중 카메라 신호
+            val pattern = longArrayOf(0L, 280L, 120L, 280L, 120L, 550L)
+            vibe.vibrate(VibrationEffect.createWaveform(pattern, -1))
+        } catch (_: Exception) {
         }
     }
 
