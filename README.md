@@ -1,4 +1,4 @@
-# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.3.1
+# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.3.2
 
 배달 라이더용 **후면 단속카메라 전용 음성 알림 + 내비처럼 따라오는 실시간 지도 + 통합 설정 화면 + 날씨·통제 + 상세 타임라인 + 후면카메라 제보 + 실시간 공유(방향별)** 안드로이드 앱
 (순수 Kotlin, AndroidX 없음). 플레이스토어 등록 없이 GitHub Actions에서 APK를 만들어 바로 설치합니다.
@@ -6,6 +6,36 @@
 ## 다운로드 (최신 APK)
 - GitHub Release: `https://github.com/dnjfao286-design/rider-cam-alert/releases/latest/download/rider-cam-alert-debug.apk`
 - Actions 빌드 Artifact: `Build APK` 워크플로 실행 결과의 `rider-cam-alert-debug-apk`
+
+## v0.3.2에서 바뀐 것 — 라인 카메라 아이콘 + 카메라 탭 시 실제 도로 중심선 따라가는 방향선
+
+### 1. 카메라 핀 → 심플한 라인 카메라 아이콘 (화살표 제거, `map.html`)
+- 공유 후면 핀의 흰 화살표(단방향)와 `↔`(양방향)를 없애고, **얇은 선만 있는 미니멀 라인 카메라 아이콘**으로 바꿨다
+  - Lucide `camera` 스타일 SVG: 둥근 사각 바디 + 상단 뷰파인더 + 가운데 원형 렌즈(`fill="none"`, `stroke="currentColor"`, `stroke-width="2"`) — `CAM_ICO_SVG`
+  - 흰 원 배지 + 색 테두리 + 같은 색 라인 카메라: 공유 후면 보라 `#7B1FA2` · 내장 후면 빨강 `#E53935` · 내 제보 주황 `#F57F17`
+- 줌(`html[data-z]`) 연동은 그대로
+  - **멀리 (`level >= 7`)**: 기존처럼 아주 작은 점 — 공유 후면 **10px** 보라 점, 내장 **8px** 빨강 점, 내 제보 **8px** 노랑 점(아이콘 SVG는 숨김)
+  - **중간 (`level 4~6`)**: 작은 흰 원 배지 + 라인 카메라 아이콘 — 공유 **19px**(아이콘 12px), 내장·제보 **18px**(아이콘 11px)
+  - **가까이 (`level <= 3`)**: 공유 **26px**(아이콘 16px), 내장·제보 **24px**(아이콘 16px) 흰 배지 + 얇은 색 테두리 + 같은 색 라인 카메라
+- 왼쪽 아래 범례(`#legend`) 문구를 실제 UI에 맞춰 수정: `내장 후면 카메라`, `공유 후면 (눌러서 방향선 확인)`, `내 제보 (후면)`, `🔧 오토바이 수리점 (설정에서 ON)`, `후면 전용 · 같은 위치(45m 내) 내장은 공유로 대체 · 줌아웃 시 점으로 표시` — 각 줄 왼쪽에는 실제 핀과 같은 미니 라인 카메라 배지(`.lg-ico`)
+- 2단계 위치·방향 선택기 안의 방향 지정 화살표·점선(`pickSvg`, `picker.line`)은 그대로 유지
+
+### 2. 카메라 탭 시 실제 도로 중심선을 따라 붙는 방향선 + 화살표 (`map.html`)
+- 카메라를 탭하면 **무료 OSRM 공개 API**(`https://router.project-osrm.org`, CORS `*`)로 경로를 받아 실제 도로 중심선을 따라 딱 붙는 polyline + **끝점 접선 각도로 회전한 화살표**를 그린다
+  1. 우선 카메라 → `heading_deg` 방향 **200m**(180~220m) 앞 지점으로 `/route/v1/driving/...?overview=full&geometries=geojson&steps=true` 요청 (OSRM이 양 끝을 가장 가까운 도로에 스냅)
+  2. 유턴이거나 초기 진행 방향이 `heading_deg`와 55° 넘게 다르거나 끝점 접선이 반대로 꺾이거나 크게 우회한 경로면(경로 거리 > 1.9×거리+120m, 변위 < 0.5×거리) → 목표 지점 주변 도로 스냅 후보(`/nearest/v1/driving/...?number=8`) 중 진행 방향에 맞는 후보를 최대 3개까지 다시 시도
+  3. 그래도 안 되면 **120m**로 한 번 더 시도 → 실패·타임아웃(2.8초, `AbortController`)·오프라인·`fetch` 불가면 v0.3.1 **직선 방향선 + 화살표**로 조용히 폴백(에러 토스트·배너 없음)
+- **즉시 UX**: 네트워크 대기 중에는 가벼운(반투명) 직선 미리보기를 바로 보여 주고, 경로가 오면 도로선으로 바꾼다
+- **인메모리 캐시** `dirCache = new Map()` — key `id|lat|lng|heading_deg|dist`. 같은 카메라를 다시 탭하면 즉시 그려지고 OSRM을 다시 부르지 않는다(실패 결과도 캐시)
+- 양방향(`heading_deg == null`)은 도로 축(250m 내 방향 카메라 각도, 없으면 90°)과 그 반대(+180°) 두 방향을 각각 같은 방식으로 처리
+- 줌아웃으로 도로선이 화면상 약 60px보다 짧아지면 **끝점 접선 방향으로 직선을 이어** 최소 60px를 채운다(최대 1.5km). 줌이 바뀌면 `renderDirOverlays()`로 다시 그린다(재요청 없음)
+- 팝업 닫기(`closePopup`)·지도 빈 곳 탭·다른 카메라 탭·2단계 선택기 진입 시 `setMap(null)`로 방향선·화살표 제거, 진행 중이던 조회 결과는 `dirSeq`로 무시
+- WebView: `MapActivity.kt`의 `mixedContentMode = MIXED_CONTENT_ALWAYS_ALLOW` + `INTERNET` 권한 + https(OSRM CORS `*`) 그대로 사용, 페이지에 막는 CSP 없음
+
+### 3. 그대로 유지 · 버전
+- 카카오맵 JS SDK v2(`loadDataWithBaseURL("https://appassets.androidplatform.net/", …)`), 후면 전용, 45m 공유 우선 억제, 30초 자동 새로고침, 2단계 위치·방향 선택기(5m 미세이동 포함), 원격 내장 카메라 수정, 내비 추적 지도, 통합 설정 화면, 통화 중 알림 개선, 범례 접기/펼치기(기본 접힘), 파란 내 위치 미니 아이콘, 단위 테스트 3종
+- `app/build.gradle`: **`versionCode 11`** / **`versionName "0.3.2"`** (홈 부제·설정 화면 표시도 v0.3.2, Overpass UA `rider-cam-alert/0.3.2`)
+- 라이브 Supabase 공유 카메라 행 `81d6afc6-34ec-4fc7-a0ea-97555f871513`(배명사거리 · rear · 261°) 및 이전 릴리스(v0.1.0~v0.3.1) 무수정
 
 ## v0.3.1에서 바뀐 것 — 지도 UI 다듬기 (핀·내 위치 축소 + 줌 연동 · 탭 시 단속 방향선 · 범례 접기)
 
@@ -264,4 +294,4 @@
 - `app/src/test/java/.../BearingUtilTest.kt` — v0.2.4 지도 방향 선택기 방위각(북·동·남·서·배명사거리→삼전역 287°) 단위 테스트
 
 ## 빌드
-- GitHub Actions `.github/workflows/build-apk.yml` — JDK 17 + Gradle 8.9 + AGP 8.7.2 + Kotlin 2.0.21, `gradle testDebugUnitTest`(방향 판정 + 공유 우선 + 방위각 테스트) → `gradle assembleDebug` → Artifact + Release `v0.3.1`
+- GitHub Actions `.github/workflows/build-apk.yml` — JDK 17 + Gradle 8.9 + AGP 8.7.2 + Kotlin 2.0.21, `gradle testDebugUnitTest`(방향 판정 + 공유 우선 + 방위각 테스트) → `gradle assembleDebug` → Artifact + Release `v0.3.2`
