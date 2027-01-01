@@ -6,8 +6,10 @@ import android.content.Context
 object Prefs {
     private const val NAME = "rider_cam_prefs"
 
-    fun rearOn(c: Context): Boolean = sp(c).getBoolean("rear_on", true)
-    fun generalOn(c: Context): Boolean = sp(c).getBoolean("general_on", true)
+    // v0.2.5 — 후면 전용: 후면 알림은 항상 켜짐, 일반(신호·과속) 카메라 알림은 항상 꺼짐.
+    // 홈·설정 화면에서 후면/일반 ON·OFF 스위치를 없앴고, 예전에 저장된 값과 상관없이 항상 이 값을 쓴다.
+    fun rearOn(c: Context): Boolean = true
+    fun generalOn(c: Context): Boolean = false
     fun distance(c: Context): Int = sp(c).getInt("distance_m", 30)
     fun volume(c: Context): Int = sp(c).getInt("volume", 100)
     fun running(c: Context): Boolean = sp(c).getBoolean("running", false)

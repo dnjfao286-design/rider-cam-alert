@@ -391,6 +391,7 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
         } catch (_: Exception) {
         }
         if (storeReady && CameraStore.count > 0) {
+            // v0.2.5 — 후면 전용: Prefs.rearOn() = true, Prefs.generalOn() = false 로 고정돼 있어 후면 카메라만 안내한다.
             val res = AlertEngine.evaluate(
                 System.currentTimeMillis(),
                 location.latitude,
@@ -475,10 +476,10 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun summaryText(): String {
+        // v0.2.5 — 후면 전용 안내(일반 카메라 스위치 제거)
         val parts = ArrayList<String>()
         parts.add("거리 ${Prefs.distance(this)}m")
-        parts.add("후면 ${if (Prefs.rearOn(this)) "ON" else "OFF"}")
-        parts.add("일반 ${if (Prefs.generalOn(this)) "ON" else "OFF"}")
+        parts.add("후면 전용")
         parts.add("음성 ${Prefs.volume(this)}%")
         val s = parts.joinToString(" · ")
         return if (paused) "일시중지됨 — [재개]를 누르세요 ($s)" else s

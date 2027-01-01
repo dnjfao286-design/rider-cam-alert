@@ -7,25 +7,21 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.text.Editable
 import android.text.InputType
-import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.EditText
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -40,30 +36,46 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Shows nearby cameras (within 4 km) on a Leaflet/OSM map: red = 후면, blue = 일반.
- *  v0.2.1: optional 🔧 motorcycle repair shop layer (default OFF, persisted).
- *  v0.2.2: 실시간 공유 카메라(방향별) — 지도 탭/길게 누르기/현재 위치로 추가, 핀 팝업에서 수정·삭제, 새로고침.
- *  v0.2.3: 한 방향 SVG 화살표 핀 · 공유 카메라와 겹치는 내장 마커 숨김 · 지도가 열려 있는 동안 30초 주기 자동 새로고침.
- *  v0.2.4: 지도에서 찍는 2단계 위치·방향 선택기(추가·수정 공용 — 핀 드래그/탭 → 방향 탭 또는 ↔ 양방향 → 확인 시트 저장). */
+/**
+ * v0.2.5 — 내비게이션처럼 따라오는 실시간 후면 단속카메라 지도 (전체 화면 WebView + 미니멀 플로팅 오버레이).
+ *  - 후면 전용: 지도에는 후면 내장 카메라(rear == 1, 공유 후면 카메라 45m 내 억제)와 활성 공유 후면 카메라만 표시.
+ *  - 지도 열면 자동 추적(followMe) ON · 줌 17: MapActivity 가 LocationManager 로 1초/2m 간격 위치를 받아
+ *    window.updateMyLocation(lat, lng, headingDeg, accuracyM) 로 전달 → 파란 점 + 펄스 헤일로 + 방향 화살표가 부드럽게 따라온다.
+ *  - 지도를 직접 드래그하면 추적 일시정지, 오른쪽 아래 ◎ FAB 를 누르면 즉시 내 위치로 복귀·추적 재개.
+ *  - 플로팅 오버레이(map.html): 상단 뒤로/제목 pill, 오른쪽 아래 ⚙ 설정 · ＋ 카메라 추가 · ◎ 내 위치 추적.
+ *  - v0.2.4 의 2단계 위치·방향 선택기(추가·수정 공용)와 핀 팝업(✏ 수정 · 🗑 삭제)은 그대로 유지(선택 중에는 추적 일시정지).
+ *  - v0.2.3 공유 카메라 우선(45m) · 34px 방향 화살표 핀 · 30초 자동 새로고침 유지.
+ */
 class MapActivity : Activity() {
+
     companion object {
         /** v0.2.3 — 지도 화면이 보이는 동안의 공유 카메라 자동 새로고침 주기(30초). */
         private const val SHARED_REFRESH_INTERVAL_MS = 30_000L
+        /** v0.2.5 — 내 위치 추적 위치 재조회: 마지막 조회 지점에서 이만큼 이동하면 주변 카메라를 다시 불러온다. */
+        private const val REFETCH_MOVE_M = 1500.0
+        private const val REFETCH_MIN_INTERVAL_MS = 10_000L
+        private const val REQ_LOC = 201
     }
 
     private lateinit var web: WebView
-    private lateinit var info: TextView
-    private lateinit var repairBtn: Button
-    private lateinit var addBtn: Button
-    private var baseMsg = ""
     private var pageLoaded = false
     @Volatile private var pickerActive = false
-    private var builtinN = -1
 
     private var repairOn = false
     @Volatile private var repairSeq = 0
     private val repairLock = Any()
     private var builtinRepair: List<RepairShop>? = null
+
+    // v0.2.5 — 내 위치 실시간 추적
+    @Volatile private var lastMapFix: Location? = null
+    private var locUpdatesOn = false
+    private var askedLocPermission = false
+    private var pendingMeJs: String? = null
+
+    // v0.2.5 — 이동 시 주변 카메라 자동 재조회용 마지막 조회 중심
+    private var lastFeedLat: Double? = null
+    private var lastFeedLon: Double? = null
+    private var lastFeedAt = 0L
 
     // v0.2.3 — 지도 화면이 열려 있는 동안 30초마다 공유 카메라 자동 새로고침(백그라운드에서는 멈춤)
     private val sharedRefreshHandler = Handler(Looper.getMainLooper())
@@ -90,102 +102,8 @@ class MapActivity : Activity() {
         super.onCreate(savedInstanceState)
         repairOn = Prefs.repairOn(this)
 
-        val root = LinearLayout(this)
-        root.orientation = LinearLayout.VERTICAL
-
-        val top = LinearLayout(this)
-        top.orientation = LinearLayout.HORIZONTAL
-        top.setPadding(dp(10), dp(10), dp(8), dp(4))
-
-        val title = TextView(this)
-        title.text = "주변 단속카메라 (4km)"
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        title.setTextColor(Color.parseColor("#1A1A1A"))
-        top.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-
-        val refresh = Button(this)
-        refresh.text = "내 위치"
-        refresh.isAllCaps = false
-        refresh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        refresh.setPadding(dp(8), 0, dp(8), 0)
-        refresh.minWidth = 0
-        refresh.setOnClickListener { feedCameras() }
-        top.addView(refresh)
-
-        val report = Button(this)
-        report.text = "📍 제보"
-        report.isAllCaps = false
-        report.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        report.setPadding(dp(8), 0, dp(8), 0)
-        report.minWidth = 0
-        report.setTextColor(Color.WHITE)
-        report.setBackgroundColor(Color.parseColor("#F57C00"))
-        report.setOnClickListener { showReportDialog() }
-        top.addView(report)
-
-        repairBtn = Button(this)
-        repairBtn.isAllCaps = false
-        repairBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        repairBtn.setPadding(dp(8), 0, dp(8), 0)
-        repairBtn.minWidth = 0
-        repairBtn.setOnClickListener { toggleRepair() }
-        updateRepairBtn()
-        top.addView(repairBtn)
-
-        root.addView(top)
-
-        // v0.2.2 — 공유 카메라: 추가/현재 위치에 추가/새로고침 (가로 스크롤 툴바)
-        val shareScroll = HorizontalScrollView(this)
-        shareScroll.isHorizontalScrollBarEnabled = false
-        val shareRow = LinearLayout(this)
-        shareRow.orientation = LinearLayout.HORIZONTAL
-        shareRow.setPadding(dp(10), 0, dp(10), dp(2))
-
-        fun smallBtn(text: String, bg: String, fg: Int): Button {
-            val b = Button(this)
-            b.text = text
-            b.isAllCaps = false
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            b.setPadding(dp(10), 0, dp(10), 0)
-            b.minWidth = 0
-            b.setTextColor(fg)
-            b.setBackgroundColor(Color.parseColor(bg))
-            return b
-        }
-
-        addBtn = smallBtn("＋ 카메라 추가", "#8E24AA", Color.WHITE)
-        addBtn.setOnClickListener {
-            // v0.2.4 — 지도 선택기 1단계 시작(현재 위치를 알면 그 자리, 모르면 지도 중심)
-            val here = currentLocation()
-            openAddPicker(here?.first, here?.second)
-        }
-        shareRow.addView(addBtn)
-
-        val addHereBtn = smallBtn("📍 현재 위치에 추가", "#8E24AA", Color.WHITE)
-        addHereBtn.setOnClickListener { addAtHere() }
-        val lpH = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        lpH.leftMargin = dp(6)
-        shareRow.addView(addHereBtn, lpH)
-
-        val sharedRefreshBtn = smallBtn("↻ 공유 새로고침", "#E0E0E0", Color.parseColor("#333333"))
-        sharedRefreshBtn.setOnClickListener {
-            syncShared(force = true, showFailToast = true)
-            Toast.makeText(this, "공유 카메라 새로고침 중…", Toast.LENGTH_SHORT).show()
-        }
-        val lpR = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        lpR.leftMargin = dp(6)
-        shareRow.addView(sharedRefreshBtn, lpR)
-
-        shareScroll.addView(shareRow)
-        root.addView(shareScroll)
-
-        info = TextView(this)
-        info.setPadding(dp(14), dp(2), dp(14), dp(6))
-        info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        info.setTextColor(Color.parseColor("#666666"))
-        info.text = "불러오는 중…"
-        root.addView(info)
-
+        // v0.2.5 — 상단 툴바·가로 스크롤 버튼을 모두 걷어내고 전체 화면 지도만 둔다.
+        // 뒤로/제목 pill, ⚙ · ＋ · ◎ FAB 은 map.html 의 미니멀 플로팅 오버레이로 그린다.
         web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
@@ -199,15 +117,18 @@ class MapActivity : Activity() {
                 pageLoaded = true
                 feedCameras()
                 syncShared(force = false, showFailToast = false)
+                // v0.2.5 — 페이지가 준비되기 전에 받아 둔 내 위치가 있으면 바로 반영
+                pendingMeJs?.let { js ->
+                    web.evaluateJavascript(js, null)
+                }
             }
 
             override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
                 return openExternal(url)
             }
         }
-        root.addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        setContentView(root)
+        setContentView(web)
         web.loadUrl("file:///android_asset/map.html")
     }
 
@@ -218,11 +139,45 @@ class MapActivity : Activity() {
         // v0.2.3 — 화면이 보이기 시작하면 30초 주기 공유 카메라 자동 새로고침 시작
         sharedRefreshHandler.removeCallbacks(sharedRefreshRunnable)
         sharedRefreshHandler.postDelayed(sharedRefreshRunnable, SHARED_REFRESH_INTERVAL_MS)
+
+        // v0.2.5 — 설정 화면에서 🔧 수리점 레이어를 바꿨으면 지도에 바로 반영
+        val prefRepair = Prefs.repairOn(this)
+        if (prefRepair != repairOn) {
+            repairOn = prefRepair
+            if (pageLoaded) {
+                web.evaluateJavascript("window.setRepairEnabled($repairOn)", null)
+                if (repairOn) {
+                    val here = currentLocation()
+                    val qLat = here?.first ?: 37.5048
+                    val qLon = here?.second ?: 127.0901
+                    fetchRepair(qLat, qLon, here?.first, here?.second)
+                } else {
+                    repairSeq++
+                }
+            }
+        }
+        if (pageLoaded) {
+            pushSharedToMap()
+            syncShared(force = false, showFailToast = false)
+        }
+
+        // v0.2.5 — 화면이 보이면 내 위치 실시간 추적 시작 (onPause 에서 해제)
+        if (!hasAnyLocationPermission()) {
+            if (!askedLocPermission) {
+                askedLocPermission = true
+                requestLocationPermission()
+            }
+        } else {
+            startLocationUpdates()
+            seedMapLocation()
+        }
     }
 
     override fun onPause() {
         // v0.2.3 — 화면을 벗어나면 자동 새로고침 중지(배터리·데이터 절약)
         sharedRefreshHandler.removeCallbacks(sharedRefreshRunnable)
+        // v0.2.5 — 화면을 벗어나면 내 위치 추적 위치 수신도 멈춘다(배터리 절약)
+        stopLocationUpdates()
         super.onPause()
     }
 
@@ -238,6 +193,7 @@ class MapActivity : Activity() {
 
     override fun onDestroy() {
         sharedRefreshHandler.removeCallbacks(sharedRefreshRunnable)
+        stopLocationUpdates()
         try {
             web.destroy()
         } catch (_: Exception) {
@@ -245,33 +201,154 @@ class MapActivity : Activity() {
         super.onDestroy()
     }
 
-    // ── v0.2.1: 🔧 수리점 ON/OFF 토글 ──
-    private fun updateRepairBtn() {
-        if (repairOn) {
-            repairBtn.text = "🔧 수리점 ON"
-            repairBtn.setTextColor(Color.WHITE)
-            repairBtn.setBackgroundColor(Color.parseColor("#2E7D32"))
-        } else {
-            repairBtn.text = "🔧 수리점 OFF"
-            repairBtn.setTextColor(Color.parseColor("#444444"))
-            repairBtn.setBackgroundColor(Color.parseColor("#E0E0E0"))
+    // ── v0.2.5: 내 위치 실시간 추적 ──
+
+    private fun hasAnyLocationPermission(): Boolean =
+        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestLocationPermission() {
+        requestPermissions(
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ),
+            REQ_LOC
+        )
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_LOC) {
+            if (hasAnyLocationPermission()) {
+                startLocationUpdates()
+                seedMapLocation()
+            } else {
+                Toast.makeText(this, "위치 권한이 없어 내 위치 추적을 켤 수 없어요. ⚙ 설정에서 권한을 허용해 주세요", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
-    private fun toggleRepair() {
-        repairOn = !repairOn
-        Prefs.setRepairOn(this, repairOn)
-        updateRepairBtn()
-        web.evaluateJavascript("window.setRepairEnabled($repairOn)", null)
-        if (repairOn) {
-            val here = currentLocation()
-            val qLat = here?.first ?: 37.5048
-            val qLon = here?.second ?: 127.0901
-            fetchRepair(qLat, qLon, here?.first, here?.second)
-        } else {
-            repairSeq++
+    private val locListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            onMapFix(location)
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {
+        }
+
+        override fun onProviderEnabled(provider: String) {
+        }
+
+        override fun onProviderDisabled(provider: String) {
         }
     }
+
+    private fun startLocationUpdates() {
+        if (locUpdatesOn || !hasAnyLocationPermission()) return
+        val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        var any = false
+        try {
+            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                lm.requestLocationUpdates(
+                    LocationManager.GPS_PROVIDER, 1000L, 2f, locListener, Looper.getMainLooper()
+                )
+                any = true
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                lm.requestLocationUpdates(
+                    LocationManager.NETWORK_PROVIDER, 2000L, 2f, locListener, Looper.getMainLooper()
+                )
+                any = true
+            }
+        } catch (_: Exception) {
+        }
+        locUpdatesOn = any
+    }
+
+    private fun stopLocationUpdates() {
+        if (!locUpdatesOn) return
+        try {
+            val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            lm.removeUpdates(locListener)
+        } catch (_: Exception) {
+        }
+        locUpdatesOn = false
+    }
+
+    /** v0.2.5 — 지도가 열리자마자 마지막으로 알려진 위치(또는 서비스의 마지막 fix)로 파란 점을 먼저 띄운다. */
+    private fun seedMapLocation() {
+        val candidates = ArrayList<Location>()
+        lastMapFix?.let { candidates.add(it) }
+        try {
+            AlertService.lastFix?.let { candidates.add(it) }
+            if (hasAnyLocationPermission()) {
+                val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { candidates.add(it) }
+                lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)?.let { candidates.add(it) }
+                lm.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)?.let { candidates.add(it) }
+            }
+        } catch (_: Exception) {
+        }
+        val best = candidates.maxByOrNull { it.time } ?: return
+        lastMapFix = best
+        val acc = if (best.hasAccuracy()) best.accuracy else 0f
+        val h: Float? = if (best.hasBearing()) ((best.bearing % 360f) + 360f) % 360f else null
+        pushMyLocation(best.latitude, best.longitude, h, acc)
+    }
+
+    /** v0.2.5 — 위치 fix → JS(window.updateMyLocation). 진행 방향은 bearing(속도 1m/s 이상) 또는 이동 방향으로 계산. */
+    private fun onMapFix(location: Location) {
+        val prev = lastMapFix
+        lastMapFix = location
+
+        var h: Float? = null
+        if (location.hasBearing()) {
+            val okSpeed = if (location.hasSpeed()) location.speed >= 1.0f else true
+            if (okSpeed) h = ((location.bearing % 360f) + 360f) % 360f
+        }
+        if (h == null && prev != null) {
+            val dd = Geo.distance(prev.latitude, prev.longitude, location.latitude, location.longitude)
+            if (dd >= 3.0) {
+                val b = Geo.bearing(prev.latitude, prev.longitude, location.latitude, location.longitude).toFloat()
+                h = ((b % 360f) + 360f) % 360f
+            }
+        }
+        val acc = if (location.hasAccuracy()) location.accuracy else 0f
+        pushMyLocation(location.latitude, location.longitude, h, acc)
+
+        // v0.2.5 — 주행 중 1.5km 이상 이동하면 주변 후면 카메라를 새 위치 기준으로 다시 불러온다
+        val fLat = lastFeedLat
+        val fLon = lastFeedLon
+        if (fLat != null && fLon != null) {
+            val moved = Geo.distance(fLat, fLon, location.latitude, location.longitude)
+            if (moved > REFETCH_MOVE_M && System.currentTimeMillis() - lastFeedAt > REFETCH_MIN_INTERVAL_MS) {
+                feedCameras()
+            }
+        }
+    }
+
+    private fun pushMyLocation(lat: Double, lng: Double, heading: Float?, acc: Float) {
+        val h = if (heading == null || heading.isNaN()) "null" else String.format(Locale.US, "%.1f", heading)
+        val a = if (acc.isNaN() || acc < 0f) "0" else String.format(Locale.US, "%.1f", acc)
+        val js = "window.updateMyLocation(" + fmt6(lat) + "," + fmt6(lng) + "," + h + "," + a + ")"
+        pendingMeJs = js
+        if (pageLoaded) {
+            runOnUiThread {
+                if (!isFinishing) web.evaluateJavascript(js, null)
+            }
+        }
+    }
+
+    // ── v0.2.1: 🔧 수리점 레이어 (설정 화면의 스위치로 ON/OFF) ──
 
     /** JS bridge: map dragged → reload repair shops around the new center. */
     private inner class RepairBridge {
@@ -304,7 +381,10 @@ class MapActivity : Activity() {
                     var first = true
                     while (true) {
                         val line = br.readLine() ?: break
-                        if (first) { first = false; continue }
+                        if (first) {
+                            first = false
+                            continue
+                        }
                         if (line.isBlank()) continue
                         val p = line.split('\t')
                         if (p.size < 6) continue
@@ -421,7 +501,7 @@ class MapActivity : Activity() {
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
             c.setRequestProperty("Accept", "application/json")
-            c.setRequestProperty("User-Agent", "rider-cam-alert/0.2.4 (Android; repair-shop layer)")
+            c.setRequestProperty("User-Agent", "rider-cam-alert/0.2.5 (Android; repair-shop layer)")
             val body = "data=" + URLEncoder.encode(query, "UTF-8")
             c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = c.responseCode
@@ -504,6 +584,7 @@ class MapActivity : Activity() {
         val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (!fine && !coarse) return null
+        lastMapFix?.let { return it.latitude to it.longitude }
         AlertService.lastFix?.let { return it.latitude to it.longitude }
         return try {
             val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
@@ -516,40 +597,17 @@ class MapActivity : Activity() {
         }
     }
 
-    /**
-     * v0.2.3 — 지금 GPS 진행 방향(0~359°). 정지 중이거나 방위각을 알 수 없으면 null.
-     * 공유 카메라 추가 다이얼로그의 "🧭 현재 진행 방향 사용" 버튼에서 쓴다.
-     */
-    private fun currentRiderHeadingDeg(): Int? {
-        var fix: android.location.Location? = AlertService.lastFix
-        if (fix == null) {
-            try {
-                val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-                fix = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                    ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-                    ?: lm.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)
-            } catch (_: Exception) {
-            }
-        }
-        val loc = fix ?: return null
-        if (!loc.hasBearing()) return null
-        if (loc.hasSpeed() && loc.speed < 1.0f) return null
-        return ((Math.round(loc.bearing).toInt() % 360) + 360) % 360
-    }
-
     private fun jsEscape(s: String): String =
         s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", " ")
 
+    /** v0.2.5 — 후면 전용: 반경 4km 의 후면 내장 카메라(rear == 1)만 지도로 보낸다. (map.html 도 다시 c.r 로 거른다) */
     private fun feedCameras() {
         val here = currentLocation()
         val lat = here?.first ?: 37.5048
         val lon = here?.second ?: 127.0901
-        baseMsg = if (here != null) {
-            "현재 위치 기준 · 빨강=후면, 파랑=일반"
-        } else {
-            "위치 권한이 없어 송파 기준으로 표시 · 빨강=후면, 파랑=일반"
-        }
-        info.text = "$baseMsg · 검색 중…"
+        lastFeedLat = lat
+        lastFeedLon = lon
+        lastFeedAt = System.currentTimeMillis()
 
         Thread {
             try {
@@ -561,29 +619,27 @@ class MapActivity : Activity() {
             sb.append("[")
             var n = 0
             for (i in ids) {
-                if (n >= 1500) break
+                if (n >= 800) break
                 val c = CameraStore.get(i)
+                if (!c.rear) continue
                 val d = Geo.distance(lat, lon, c.lat, c.lon)
                 if (d > 4000.0) continue
                 if (n > 0) sb.append(",")
                 sb.append("{\"a\":").append(String.format(Locale.US, "%.6f", c.lat))
                 sb.append(",\"o\":").append(String.format(Locale.US, "%.6f", c.lon))
                 sb.append(",\"t\":").append(c.type)
-                sb.append(",\"r\":").append(if (c.rear) 1 else 0)
+                sb.append(",\"r\":1")
                 sb.append(",\"s\":").append(c.speed)
                 sb.append(",\"n\":\"").append(jsEscape(c.name)).append("\"}")
                 n++
             }
             sb.append("]")
-            val finalN = n
             val js = "window.setData($lat,$lon,$sb)"
             val rjs = reportsJs()
             runOnUiThread {
                 if (!isFinishing) {
                     web.evaluateJavascript(js, null)
                     web.evaluateJavascript(rjs, null)
-                    builtinN = finalN
-                    refreshInfo()
                 }
             }
             if (Prefs.repairOn(this)) {
@@ -593,13 +649,6 @@ class MapActivity : Activity() {
     }
 
     // ── v0.2.2: 실시간 공유 카메라(방향별) — 지도 표시 · 추가/수정/삭제 · 동기화 ──
-
-    private fun refreshInfo() {
-        val sharedN = SharedCamStore.cams.size
-        val reportsN = Reports.pendingCount(this) + Reports.uploadedCount(this)
-        val b = if (builtinN >= 0) "${builtinN}대 표시" else "검색 중…"
-        info.text = "$baseMsg · $b · 내 제보 ${reportsN}건 · 공유 ${sharedN}대"
-    }
 
     private fun shortTime(iso: String): String {
         if (iso.isBlank()) return ""
@@ -642,13 +691,11 @@ class MapActivity : Activity() {
     private fun syncShared(force: Boolean, showFailToast: Boolean) {
         SharedCamStore.ensureLoaded(applicationContext)
         pushSharedToMap()
-        if (pageLoaded) refreshInfo()
         SharedCamStore.syncAsync(applicationContext, force = force) { ok ->
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 if (ok == true) {
                     pushSharedToMap()
-                    refreshInfo()
                 } else if (ok == false && showFailToast) {
                     Toast.makeText(this, "공유 카메라를 불러오지 못했어요 (오프라인 · 저장된 ${SharedCamStore.cams.size}대 표시)", Toast.LENGTH_SHORT).show()
                 }
@@ -678,16 +725,7 @@ class MapActivity : Activity() {
         web.evaluateJavascript(js, null)
     }
 
-    private fun addAtHere() {
-        val here = currentLocation()
-        if (here == null) {
-            Toast.makeText(this, "현재 위치를 알 수 없어요. 위치 권한을 허용해 주세요", Toast.LENGTH_LONG).show()
-            return
-        }
-        openAddPicker(here.first, here.second)
-    }
-
-    /** JS bridge — 지도 선택기 상태·저장 요청, 팝업에서 수정·삭제. */
+    /** JS bridge — 지도 선택기 상태·저장 요청, 팝업에서 수정·삭제, 플로팅 버튼(⚙ · ＋ · ◎ · ←). */
     private inner class SharedBridge {
         /** JS 선택기(1·2단계)가 켜지고 꺼질 때 알려 준다 → 뒤로가기 처리용. */
         @JavascriptInterface
@@ -698,6 +736,46 @@ class MapActivity : Activity() {
         @JavascriptInterface
         fun pickCancelled() {
             runOnUiThread { pickerActive = false }
+        }
+
+        /** v0.2.5 — 지도 ＋ FAB: 현재 위치(모르면 지도 중심)에서 2단계 추가 선택기 시작. */
+        @JavascriptInterface
+        fun addRequest() {
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                val here = currentLocation()
+                openAddPicker(here?.first, here?.second)
+            }
+        }
+
+        /** v0.2.5 — 지도 ⚙ FAB: 통합 설정 화면 열기. */
+        @JavascriptInterface
+        fun openSettings() {
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                startActivity(Intent(this@MapActivity, SettingsActivity::class.java))
+            }
+        }
+
+        /** v0.2.5 — 지도 상단 ← pill: 지도 화면 닫기. */
+        @JavascriptInterface
+        fun closeMap() {
+            runOnUiThread { if (!isFinishing) finish() }
+        }
+
+        /** v0.2.5 — ◎ FAB 를 눌렀는데 아직 위치가 없을 때: 위치 수신을 다시 시작한다. */
+        @JavascriptInterface
+        fun requestLocation() {
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (!hasAnyLocationPermission()) {
+                    askedLocPermission = true
+                    requestLocationPermission()
+                } else {
+                    startLocationUpdates()
+                    seedMapLocation()
+                }
+            }
         }
 
         /** v0.2.4 — 2단계(방향 찍기/양방향)에서 [저장하기] 를 누르면 호출. 짧은 확인 시트를 띄운다. */
@@ -761,7 +839,8 @@ class MapActivity : Activity() {
 
     /**
      * v0.2.4 — 3단계: 지도에서 고른 위치·방향을 짧게 확인하고 저장하는 시트.
-     *  구분(후면/일반, 수정 시 기존 값 유지) · 방향/위치 메모(수정 시 기존 값) · 작성자(앱에 기억) → [저장].
+     * v0.2.5 — 후면 전용: 구분은 항상 "후면 단속"으로 고정(일반 선택 제거).
+     *  방향/위치 메모(수정 시 기존 값) · 작성자(앱에 기억) → [저장].
      */
     private fun showSaveConfirmDialog(existing: SharedCam?, lat: Double, lng: Double, heading: Int?) {
         val isEdit = existing != null
@@ -772,7 +851,9 @@ class MapActivity : Activity() {
         scroll.addView(box)
 
         val summary = TextView(this)
-        summary.text = String.format(Locale.US, "📍 위치 %.6f, %.6f", lat, lng) + "\n🧭 방향 " + headingDesc(heading)
+        summary.text = String.format(Locale.US, "📍 위치 %.6f, %.6f", lat, lng) +
+            "\n🧭 방향 " + headingDesc(heading) +
+            "\n📷 구분 후면 단속 (후면 전용)"
         summary.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         summary.setTextColor(Color.parseColor("#6A1B9A"))
         summary.setPadding(0, 0, 0, dp(4))
@@ -788,33 +869,16 @@ class MapActivity : Activity() {
             box.addView(t)
         }
 
-        fun mkRadio(text: String): RadioButton {
-            val rb = RadioButton(this)
-            rb.text = text
-            rb.id = View.generateViewId()
-            rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            return rb
-        }
-
         fun mkEdit(hint: String, value: String): EditText {
             val e = EditText(this)
             e.hint = hint
+            e.inputType = InputType.TYPE_CLASS_TEXT
             e.setText(value)
             e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             e.setSingleLine(true)
             box.addView(e, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             return e
         }
-
-        section("구분")
-        val rgType = RadioGroup(this)
-        rgType.orientation = RadioGroup.HORIZONTAL
-        val rbRear = mkRadio("후면 단속")
-        val rbNormal = mkRadio("일반 단속")
-        rgType.addView(rbRear)
-        rgType.addView(rbNormal)
-        if (existing?.camType == "normal") rbNormal.isChecked = true else rbRear.isChecked = true
-        box.addView(rgType)
 
         section("방향 메모 (선택) — 예: 잠실 방향, 천호 방향")
         val dirMemo = mkEdit("예: 잠실 방향", existing?.directionLabel ?: "")
@@ -831,13 +895,12 @@ class MapActivity : Activity() {
         val dlg = builder.create()
         dlg.setOnShowListener {
             dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val camType = if (rbNormal.isChecked) "normal" else "rear"
                 val dl = dirMemo.text.toString().trim()
                 val memo = locMemo.text.toString().trim()
                 val rp = reporter.text.toString().trim()
                 if (rp.isNotBlank()) Prefs.setSharedReporter(this, rp)
                 dlg.dismiss()
-                saveShared(existing, lat, lng, camType, heading, dl, memo, rp)
+                saveShared(existing, lat, lng, "rear", heading, dl, memo, rp)
             }
         }
         dlg.show()
@@ -863,7 +926,6 @@ class MapActivity : Activity() {
                     web.evaluateJavascript("window.endPicker()", null)
                     pickerActive = false
                     pushSharedToMap()
-                    refreshInfo()
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(this, "저장 실패: ${res.error}", Toast.LENGTH_LONG).show()
@@ -873,10 +935,8 @@ class MapActivity : Activity() {
     }
 
     private fun confirmDeleteShared(id: String) {
-        val cam = SharedCamStore.cams.firstOrNull { it.id == id }
-        val title = cam?.let { (if (it.isRear) "후면" else "일반") + " 공유 카메라" } ?: "공유 카메라"
         AlertDialog.Builder(this)
-            .setTitle("🗑 $title 삭제")
+            .setTitle("🗑 후면 공유 카메라 삭제")
             .setMessage("이 공유 카메라를 삭제할까요? 지금 모두의 지도와 알림에서 사라져요.")
             .setNegativeButton("취소", null)
             .setPositiveButton("삭제") { _, _ -> doDeleteShared(id) }
@@ -892,7 +952,6 @@ class MapActivity : Activity() {
                 if (isFinishing) return@runOnUiThread
                 if (res.ok) {
                     pushSharedToMap()
-                    refreshInfo()
                     Toast.makeText(this, "공유 카메라를 삭제했어요", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(this, "삭제 실패: ${res.error}", Toast.LENGTH_LONG).show()
@@ -916,35 +975,5 @@ class MapActivity : Activity() {
         }
         sb.append("])")
         return sb.toString()
-    }
-
-    private fun showReportDialog() {
-        val here = currentLocation()
-        if (here == null) {
-            Toast.makeText(this, "위치를 알 수 없어요. 위치 권한을 허용해 주세요", Toast.LENGTH_LONG).show()
-            return
-        }
-        val edit = EditText(this)
-        edit.hint = "한 줄 메모 (예: 여기 후면 단속 시작됨)"
-        val box = LinearLayout(this)
-        box.orientation = LinearLayout.VERTICAL
-        box.setPadding(dp(20), dp(8), dp(20), dp(4))
-        box.addView(edit)
-        AlertDialog.Builder(this)
-            .setTitle("📍 후면카메라 제보")
-            .setMessage("현재 위치를 후면 단속카메라 제보로 저장할까요? 주행 중에는 멈춘 뒤 눌러 주세요.")
-            .setView(box)
-            .setNegativeButton("취소", null)
-            .setPositiveButton("제보하기") { _, _ ->
-                val fix = AlertService.lastFix
-                val acc = if (fix != null && fix.hasAccuracy()) fix.accuracy else 0f
-                val bearing = if (fix != null && fix.hasBearing()) fix.bearing.toDouble() else 0.0
-                val speed = if (fix != null && fix.hasSpeed()) fix.speed else 0f
-                val id = Reports.add(applicationContext, here.first, here.second, acc, bearing, speed, edit.text.toString().trim())
-                if (id > 0) Toast.makeText(this, "제보 저장됨 · 대기 ${Reports.pendingCount(this)}건", Toast.LENGTH_SHORT).show()
-                else Toast.makeText(this, "제보 저장 실패", Toast.LENGTH_SHORT).show()
-                feedCameras()
-            }
-            .show()
     }
 }
