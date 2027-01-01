@@ -1,4 +1,4 @@
-# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.3.0
+# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.3.1
 
 배달 라이더용 **후면 단속카메라 전용 음성 알림 + 내비처럼 따라오는 실시간 지도 + 통합 설정 화면 + 날씨·통제 + 상세 타임라인 + 후면카메라 제보 + 실시간 공유(방향별)** 안드로이드 앱
 (순수 Kotlin, AndroidX 없음). 플레이스토어 등록 없이 GitHub Actions에서 APK를 만들어 바로 설치합니다.
@@ -6,6 +6,32 @@
 ## 다운로드 (최신 APK)
 - GitHub Release: `https://github.com/dnjfao286-design/rider-cam-alert/releases/latest/download/rider-cam-alert-debug.apk`
 - Actions 빌드 Artifact: `Build APK` 워크플로 실행 결과의 `rider-cam-alert-debug-apk`
+
+## v0.3.1에서 바뀐 것 — 지도 UI 다듬기 (핀·내 위치 축소 + 줌 연동 · 탭 시 단속 방향선 · 범례 접기)
+
+### 1. 카메라 핀·내 위치 아이콘 축소 + 카카오맵 줌(`level`) 연동 (`map.html`)
+- 카카오맵 `zoom_changed`/`zoomend`/`idle` 이벤트를 받아 `html[data-z]`를 `near`(≤3) / `mid`(4~6) / `far`(≥7)로 바꾸고 CSS로 마커 크기를 바꾼다
+  - **멀리 (`level >= 7`, 4km 축척 포함)**: 아주 작은 심플한 점 — 공유 후면 **10px** 보라 점(방향 화살표 숨김), 내장 후면 **8px** 빨간 점, 내 제보 8px, 수리점 10px
+  - **중간 (`level 4~6`)**: 공유 후면 **18px** 미니 핀 + 11px 작은 방향 화살표, 내장 11px, 수리점 16px
+  - **가까이 (`level <= 3`)**: 공유 후면 **24px** 미니 카메라 핀 + 16px 선명한 화살표(v0.3.0 34px의 절반 면적), 내장 14px(기존 18px), 수리점 20px
+- **파란 내 위치 표시**: 점 13/12/10px(기존 20px) · 작은 펄스 헤일로 26/22/18px(기존 46px) · 작은 진행 방향 삼각 팁 30/26/22px(기존 64px 화살표)로 절반 이하 축소
+
+### 2. 카메라 탭 시 직선 방향선 + 진행 방향 화살표 (`map.html`)
+- 방향 정보가 있는 공유 후면 카메라를 탭해 팝업을 열면 지도 위에 **`kakao.maps.Polyline`** 세 겹(반투명 보라 띠 16px + 흰 테두리 8px + 보라 중심 실선 4px)으로 **단속 방향(`heading_deg`)으로 뻗는 직선 방향선**과 끝점의 회전 화살표(`CustomOverlay`, SVG)를 그린다
+- 가까이선 실제 **180m** 길이, 줌아웃으로 180m가 화면상 약 60px보다 짧아지면 보기 좋게 최대 **1.5km**까지 늘려 그리고, 줌이 바뀌면(`zoom_changed`) 열린 방향선을 현재 축척에 맞게 다시 그린다
+- **양방향**(`heading_deg == null`)은 반대 방향도 함께 두 줄·두 화살표로 표시한다(도로 축은 250m 안 방향 있는 공유 카메라 각도에서 추정, 없으면 동서 90° 기준)
+- OSRM 등 외부 길찾기 API 없이 순수 클라이언트 계산(`destPoint`)으로 즉시 표시한다
+- 팝업을 닫거나(`closePopup`) 지도 빈 곳을 탭하거나 다른 카메라를 선택하거나 2단계 선택기(`picker`)에 들어가면 `setMap(null)`로 깔끔히 제거한다
+
+### 3. 왼쪽 아래 범례 접기/펼치기 (`map.html`)
+- 기본값은 **접힌 상태** — 작은 `범례` 칩(약 62×28px) 하나만 남는다
+- 칩을 누르면 컴팩트한 범례 카드(`범례` 헤더 + `접기 ×` 버튼)가 펼쳐지고, `접기 ×` 버튼이나 헤더를 누르면 다시 접힌다
+- 위치는 `left:10px; bottom:32px`로 카카오 로고·축척 막대를 가리지 않으며, 2단계 선택기 중에는 범례 박스 전체를 숨기고 끝나면 이전 접힘/펼침 상태 그대로 복원한다
+
+### 4. 그대로 유지 · 버전
+- 카카오맵 JS SDK v2(`loadDataWithBaseURL("https://appassets.androidplatform.net/", …)`), 후면 전용, 45m 공유 우선 억제, 30초 자동 새로고침, 2단계 위치·방향 선택기(5m 미세이동 포함), 원격 내장 카메라 수정, 내비 추적 지도, 통합 설정 화면, 통화 중 알림, 단위 테스트 3종(`DirectionRuleTest` · `SharedPriorityTest` · `BearingUtilTest`) 무수정 유지
+- `app/build.gradle`: **`versionCode 10`** / **`versionName "0.3.1"`** (홈 부제·설정 화면 표시도 v0.3.1, Overpass UA `rider-cam-alert/0.3.1`)
+- 라이브 Supabase 공유 카메라 행 `81d6afc6-34ec-4fc7-a0ea-97555f871513`(배명사거리 · rear · 287°) 및 이전 릴리스(v0.1.0~v0.3.0) 무수정
 
 ## v0.3.0에서 바뀐 것 — 지도 엔진을 카카오맵(JavaScript SDK v2)으로 전환
 
@@ -229,7 +255,7 @@
 - `Weather.kt` — weather-api 클라이언트 · 변화 감시 · 알림 · `WeatherActivity`
 - `Data.kt` — 로컬 SQLite(track_points · stays · camera_reports) · 타임라인/체류 감지 · 제보 큐
 - `TimelineActivity.kt` + `assets/timeline.html` — 타임라인 화면(Leaflet)
-- `MapActivity.kt` + `assets/map.html` — v0.3.0 지도 엔진 **카카오맵 JavaScript SDK v2** 전환(`loadDataWithBaseURL("https://appassets.androidplatform.net/", …)` · `kakao.maps.Map`/`CustomOverlay`/`Marker`/`Polyline`/`Circle` · autoload=false + `kakao.maps.load` · 오프라인 배너) 위에 v0.2.6 지도에서 내장 후면 카메라 팝업의 **✏ 위치·방향 수정 (공유 등록)** 버튼(그 카메라 좌표에서 2단계 선택기 시작 · 위치 메모 라벨 자동 입력 · 저장 후 그 자리에 머무는 `endPicker(true)`/`focusSaved` · ◎ FAB 로 내 위치 복귀) + v0.2.5 전체 화면 후면 전용 지도(파란 내 위치 점·헤일로·방향 화살표 · 자동 추적 followMe · 드래그 시 일시정지 · ◎ FAB · ⚙/＋ FAB · 1.5km 이동 시 자동 재조회) + v0.2.4 지도 2단계 위치·방향 선택기 + 공유 후면 핀(45m 내 내장 억제) + 내 제보 핀 + 🔧 수리점 레이어
+- `MapActivity.kt` + `assets/map.html` — v0.3.0 지도 엔진 **카카오맵 JavaScript SDK v2** 전환(`loadDataWithBaseURL("https://appassets.androidplatform.net/", …)` · `kakao.maps.Map`/`CustomOverlay`/`Marker`/`Polyline`/`Circle` · autoload=false + `kakao.maps.load` · 오프라인 배너 · v0.3.1 줌 연동으로 작아진 카메라 핀·내 위치(10~24px) · 카메라 탭 시 직선 방향선+화살표 · 접는 범례) 위에 v0.2.6 지도에서 내장 후면 카메라 팝업의 **✏ 위치·방향 수정 (공유 등록)** 버튼(그 카메라 좌표에서 2단계 선택기 시작 · 위치 메모 라벨 자동 입력 · 저장 후 그 자리에 머무는 `endPicker(true)`/`focusSaved` · ◎ FAB 로 내 위치 복귀) + v0.2.5 전체 화면 후면 전용 지도(파란 내 위치 점·헤일로·방향 화살표 · 자동 추적 followMe · 드래그 시 일시정지 · ◎ FAB · ⚙/＋ FAB · 1.5km 이동 시 자동 재조회) + v0.2.4 지도 2단계 위치·방향 선택기 + 공유 후면 핀(45m 내 내장 억제) + 내 제보 핀 + 🔧 수리점 레이어
 - `BearingUtil.kt` — v0.2.4 핀 → 탭 지점 방위각(0~359° 정수) 순수 JVM 계산
 - `assets/repair_shops.tsv` — 내장 오토바이 수리점 60곳 (lat, lon, name, phone, addr, cat, osmid; OSM Overpass 2026-12-31 조회)
 - `CameraStore.kt` · `Prefs.kt`
@@ -238,4 +264,4 @@
 - `app/src/test/java/.../BearingUtilTest.kt` — v0.2.4 지도 방향 선택기 방위각(북·동·남·서·배명사거리→삼전역 287°) 단위 테스트
 
 ## 빌드
-- GitHub Actions `.github/workflows/build-apk.yml` — JDK 17 + Gradle 8.9 + AGP 8.7.2 + Kotlin 2.0.21, `gradle testDebugUnitTest`(방향 판정 + 공유 우선 + 방위각 테스트) → `gradle assembleDebug` → Artifact + Release `v0.3.0`
+- GitHub Actions `.github/workflows/build-apk.yml` — JDK 17 + Gradle 8.9 + AGP 8.7.2 + Kotlin 2.0.21, `gradle testDebugUnitTest`(방향 판정 + 공유 우선 + 방위각 테스트) → `gradle assembleDebug` → Artifact + Release `v0.3.1`
