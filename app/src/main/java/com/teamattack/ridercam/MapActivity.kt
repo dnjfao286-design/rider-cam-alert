@@ -18,6 +18,7 @@ import android.text.InputType
 import android.util.TypedValue
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
@@ -37,12 +38,17 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * v0.2.6 — 지도에서 내장 후면 카메라를 바로 위치·방향 수정(공유 등록): 내장 카메라 팝업의 [✏ 위치·방향 수정 (공유 등록)]
+ * v0.3.0 — 지도 엔진을 Leaflet/OpenStreetMap → Kakao Maps JavaScript SDK v2 로 전환.
+ *  - Kakao JS SDK 는 등록된 도메인 Origin/Referer 를 확인하므로 file:///android_asset 대신
+ *    loadDataWithBaseURL("https://appassets.androidplatform.net/", …) 로 map.html 을 올린다
+ *    (등록 도메인: appassets.androidplatform.net · dnjfao286-design.github.io · localhost).
+ *  - JavaScript App Key 는 도메인 제한이 걸린 공개 클라이언트 키다(비밀키 아님).
+ *  - v0.2.6 — 지도에서 내장 후면 카메라를 바로 위치·방향 수정(공유 등록): 내장 카메라 팝업의 [✏ 위치·방향 수정 (공유 등록)]
  *  - 내장 후면 카메라 팝업 버튼 → 그 카메라 좌표에서 기존 2단계 선택기(mode=add, 공유 후면 등록, 위치 메모=깔끔한 라벨 자동 입력).
  *  - 저장 후 그 자리(먼 카메라)에 머물도록 endPicker(true) + focusSaved(lat,lng) — 자동 추적은 ◎ FAB 를 누를 때만 재개.
  * v0.2.5 — 내비게이션처럼 따라오는 실시간 후면 단속카메라 지도 (전체 화면 WebView + 미니멀 플로팅 오버레이).
  *  - 후면 전용: 지도에는 후면 내장 카메라(rear == 1, 공유 후면 카메라 45m 내 억제)와 활성 공유 후면 카메라만 표시.
- *  - 지도 열면 자동 추적(followMe) ON · 줌 17: MapActivity 가 LocationManager 로 1초/2m 간격 위치를 받아
+ *  - 지도 열면 자동 추적(followMe) ON · 카카오 레벨 3(Leaflet 줌 17 = 교차로가 또렷한 거리 단위): MapActivity 가 LocationManager 로 1초/2m 간격 위치를 받아
  *    window.updateMyLocation(lat, lng, headingDeg, accuracyM) 로 전달 → 파란 점 + 펄스 헤일로 + 방향 화살표가 부드럽게 따라온다.
  *  - 지도를 직접 드래그하면 추적 일시정지, 오른쪽 아래 ◎ FAB 를 누르면 즉시 내 위치로 복귀·추적 재개.
  *  - 플로팅 오버레이(map.html): 상단 뒤로/제목 pill, 오른쪽 아래 ⚙ 설정 · ＋ 카메라 추가 · ◎ 내 위치 추적.
@@ -60,6 +66,8 @@ class MapActivity : Activity() {
         private const val REQ_LOC = 201
         /** v0.2.6 — 이보다 먼 곳(또는 내장 카메라 수정)을 저장하면 자동 추적을 재개하지 않고 그 자리에 머문다(◎ FAB 로 복귀). */
         private const val KEEP_FOLLOW_PAUSED_AFTER_SAVE_M = 100.0
+        /** v0.3.0 — Kakao JS SDK 에 등록된 WebView 기본 URL(Origin/Referer). 지도 문서는 이 주소로 loadDataWithBaseURL 된다. */
+        private const val MAP_BASE_URL = "https://appassets.androidplatform.net/"
     }
 
     private lateinit var web: WebView
@@ -107,12 +115,13 @@ class MapActivity : Activity() {
         super.onCreate(savedInstanceState)
         repairOn = Prefs.repairOn(this)
 
-        // v0.2.5 — 상단 툴바·가로 스크롤 버튼을 모두 걷어내고 전체 화면 지도만 둔다.
-        // 뒤로/제목 pill, ⚙ · ＋ · ◎ FAB 은 map.html 의 미니멀 플로팅 오버레이로 그린다.
+        // v0.3.0 — Kakao Maps JS SDK v2 는 등록된 JS SDK 도메인을 Origin/Referer 로 확인한다.
+        // file:///android_asset/map.html 로 열면 Referer 가 없어 타일·SDK 가 401 로 막히므로,
+        // 등록 도메인(https://appassets.androidplatform.net/)을 기본 URL 로 하여 문서를 올린다.
         web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
-        web.settings.allowFileAccess = true
+        web.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         web.setBackgroundColor(Color.parseColor("#EEF0F2"))
         web.addJavascriptInterface(RepairBridge(), "AndroidRepair")
         web.addJavascriptInterface(SharedBridge(), "AndroidShared")
@@ -134,7 +143,9 @@ class MapActivity : Activity() {
         }
 
         setContentView(web)
-        web.loadUrl("file:///android_asset/map.html")
+        // v0.3.0 — assets/map.html 을 UTF-8 문자열로 읽어 등록 도메인(https)을 기준 URL 로 올린다.
+        val mapHtml = assets.open("map.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        web.loadDataWithBaseURL(MAP_BASE_URL, mapHtml, "text/html", "UTF-8", null)
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
@@ -506,7 +517,7 @@ class MapActivity : Activity() {
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
             c.setRequestProperty("Accept", "application/json")
-            c.setRequestProperty("User-Agent", "rider-cam-alert/0.2.6 (Android; repair-shop layer)")
+            c.setRequestProperty("User-Agent", "rider-cam-alert/0.3.0 (Android; repair-shop layer)")
             val body = "data=" + URLEncoder.encode(query, "UTF-8")
             c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = c.responseCode
