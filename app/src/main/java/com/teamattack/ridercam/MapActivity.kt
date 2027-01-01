@@ -10,6 +10,8 @@ import android.graphics.Color
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -40,8 +42,14 @@ import java.util.Locale
 
 /** Shows nearby cameras (within 4 km) on a Leaflet/OSM map: red = 후면, blue = 일반.
  *  v0.2.1: optional 🔧 motorcycle repair shop layer (default OFF, persisted).
- *  v0.2.2: 실시간 공유 카메라(방향별) — 지도 탭/길게 누르기/현재 위치로 추가, 핀 팝업에서 수정·삭제, 새로고침. */
+ *  v0.2.2: 실시간 공유 카메라(방향별) — 지도 탭/길게 누르기/현재 위치로 추가, 핀 팝업에서 수정·삭제, 새로고침.
+ *  v0.2.3: 한 방향 SVG 화살표 핀 · 공유 카메라와 겹치는 내장 마커 숨김 · 지도가 열려 있는 동안 30초 주기 자동 새로고침. */
 class MapActivity : Activity() {
+    companion object {
+        /** v0.2.3 — 지도 화면이 보이는 동안의 공유 카메라 자동 새로고침 주기(30초). */
+        private const val SHARED_REFRESH_INTERVAL_MS = 30_000L
+    }
+
     private lateinit var web: WebView
     private lateinit var info: TextView
     private lateinit var repairBtn: Button
@@ -55,6 +63,18 @@ class MapActivity : Activity() {
     @Volatile private var repairSeq = 0
     private val repairLock = Any()
     private var builtinRepair: List<RepairShop>? = null
+
+    // v0.2.3 — 지도 화면이 열려 있는 동안 30초마다 공유 카메라 자동 새로고침(백그라운드에서는 멈춤)
+    private val sharedRefreshHandler = Handler(Looper.getMainLooper())
+    private val sharedRefreshRunnable = object : Runnable {
+        override fun run() {
+            try {
+                if (!isFinishing) syncShared(force = false, showFailToast = false)
+            } catch (_: Exception) {
+            }
+            sharedRefreshHandler.postDelayed(this, SHARED_REFRESH_INTERVAL_MS)
+        }
+    }
 
     private data class RepairShop(
         val lat: Double,
@@ -188,7 +208,21 @@ class MapActivity : Activity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
 
+    override fun onResume() {
+        super.onResume()
+        // v0.2.3 — 화면이 보이기 시작하면 30초 주기 공유 카메라 자동 새로고침 시작
+        sharedRefreshHandler.removeCallbacks(sharedRefreshRunnable)
+        sharedRefreshHandler.postDelayed(sharedRefreshRunnable, SHARED_REFRESH_INTERVAL_MS)
+    }
+
+    override fun onPause() {
+        // v0.2.3 — 화면을 벗어나면 자동 새로고침 중지(배터리·데이터 절약)
+        sharedRefreshHandler.removeCallbacks(sharedRefreshRunnable)
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        sharedRefreshHandler.removeCallbacks(sharedRefreshRunnable)
         try {
             web.destroy()
         } catch (_: Exception) {
@@ -372,7 +406,7 @@ class MapActivity : Activity() {
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
             c.setRequestProperty("Accept", "application/json")
-            c.setRequestProperty("User-Agent", "rider-cam-alert/0.2.2 (Android; repair-shop layer)")
+            c.setRequestProperty("User-Agent", "rider-cam-alert/0.2.3 (Android; repair-shop layer)")
             val body = "data=" + URLEncoder.encode(query, "UTF-8")
             c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = c.responseCode
@@ -465,6 +499,27 @@ class MapActivity : Activity() {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * v0.2.3 — 지금 GPS 진행 방향(0~359°). 정지 중이거나 방위각을 알 수 없으면 null.
+     * 공유 카메라 추가 다이얼로그의 "🧭 현재 진행 방향 사용" 버튼에서 쓴다.
+     */
+    private fun currentRiderHeadingDeg(): Int? {
+        var fix: android.location.Location? = AlertService.lastFix
+        if (fix == null) {
+            try {
+                val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                fix = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                    ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                    ?: lm.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)
+            } catch (_: Exception) {
+            }
+        }
+        val loc = fix ?: return null
+        if (!loc.hasBearing()) return null
+        if (loc.hasSpeed() && loc.speed < 1.0f) return null
+        return ((Math.round(loc.bearing).toInt() % 360) + 360) % 360
     }
 
     private fun jsEscape(s: String): String =
@@ -710,15 +765,8 @@ class MapActivity : Activity() {
         if (existing?.camType == "normal") rbNormal.isChecked = true else rbRear.isChecked = true
         box.addView(rgType)
 
-        // 단속 방향
-        section("단속 방향 (이 방향으로 달릴 때만 알림)")
-        val rgDir = RadioGroup(this)
-        rgDir.orientation = RadioGroup.HORIZONTAL
-        val rbBoth = mkRadio("양방향")
-        val rbDir = mkRadio("지정 방향")
-        rgDir.addView(rbBoth)
-        rgDir.addView(rbDir)
-        box.addView(rgDir)
+        // 단속 방향 (필수) — v0.2.3: 방향을 지정하지 않으면 제보·추가할 수 없다(양방향 선택 없음)
+        section("단속 방향 (필수 · 이 방향으로 달릴 때만 알림)")
 
         val headingEdit = EditText(this)
         headingEdit.inputType = InputType.TYPE_CLASS_NUMBER
@@ -741,10 +789,12 @@ class MapActivity : Activity() {
 
         fun updatePreview() {
             val h = currentHeading()
-            preview.text = if (h == null) {
-                "지정 방향: 0~359 숫자를 넣거나 아래 8방위 버튼을 누르세요"
+            if (h == null) {
+                preview.setTextColor(Color.parseColor("#C62828"))
+                preview.text = "방향을 선택하세요 — 아래 8방위 버튼 · 현재 진행 방향 · 또는 0~359 직접 입력 (방향 없이는 등록 불가)"
             } else {
-                "선택한 각도: ${headingDesc(h)}"
+                preview.setTextColor(Color.parseColor("#6A1B9A"))
+                preview.text = "선택한 각도: ${headingDesc(h)}"
             }
         }
 
@@ -752,7 +802,6 @@ class MapActivity : Activity() {
             val d = ((deg % 360) + 360) % 360
             headingEdit.setText(d.toString())
             headingEdit.setSelection(headingEdit.text.length)
-            rbDir.isChecked = true
             updatePreview()
         }
 
@@ -760,10 +809,28 @@ class MapActivity : Activity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
-                if (s != null && s.isNotEmpty()) rbDir.isChecked = true
                 updatePreview()
             }
         })
+
+        // v0.2.3 — 지금 GPS 진행 방향을 한 번에 채워 넣는 버튼(주행 중이면 바로 사용 가능)
+        val gpsDirBtn = Button(this)
+        gpsDirBtn.text = "🧭 현재 진행 방향 사용"
+        gpsDirBtn.isAllCaps = false
+        gpsDirBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        gpsDirBtn.minWidth = 0
+        gpsDirBtn.setOnClickListener {
+            val h = currentRiderHeadingDeg()
+            if (h == null) {
+                Toast.makeText(this, "지금은 진행 방향을 알 수 없어요 — 8방위 버튼이나 각도를 직접 선택해 주세요", Toast.LENGTH_SHORT).show()
+            } else {
+                setHeading(h)
+                Toast.makeText(this, "현재 진행 방향 ${headingDesc(h)} 선택", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val lpG = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46))
+        lpG.topMargin = dp(4)
+        box.addView(gpsDirBtn, lpG)
 
         // 8방위 버튼 (2줄 × 4개)
         val dirNames = arrayOf("북", "북동", "동", "남동", "남", "남서", "서", "북서")
@@ -818,7 +885,6 @@ class MapActivity : Activity() {
         section("작성자 (선택, 앱에 기억)")
         val reporter = mkEdit("예: 정승우", existing?.reporter?.takeIf { it.isNotBlank() } ?: Prefs.sharedReporter(this))
 
-        if (hInit != null) rbDir.isChecked = true else rbBoth.isChecked = true
         updatePreview()
 
         val builder = AlertDialog.Builder(this)
@@ -831,14 +897,11 @@ class MapActivity : Activity() {
         dlg.setOnShowListener {
             dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val camType = if (rbNormal.isChecked) "normal" else "rear"
-                var heading: Int? = null
-                if (rbDir.isChecked) {
-                    val h = currentHeading()
-                    if (h == null) {
-                        Toast.makeText(this, "지정 방향은 0~359 사이 각도로 넣어 주세요 (또는 양방향 선택)", Toast.LENGTH_SHORT).show()
-                        return@setOnClickListener
-                    }
-                    heading = h
+                // v0.2.3 — 방향은 필수. 비어 있거나 0~359 밖이면 저장하지 않고 알려 준다.
+                val heading = currentHeading()
+                if (heading == null) {
+                    Toast.makeText(this, "방향을 선택해야 등록할 수 있어요 — 8방위 버튼, 현재 진행 방향, 또는 각도 입력", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
                 }
                 val dl = dirMemo.text.toString().trim()
                 val memo = locMemo.text.toString().trim()
@@ -859,7 +922,7 @@ class MapActivity : Activity() {
 
     private fun saveShared(
         existing: SharedCam?, lat: Double, lng: Double, camType: String,
-        headingDeg: Int?, directionLabel: String, memo: String, reporter: String
+        headingDeg: Int, directionLabel: String, memo: String, reporter: String
     ) {
         val app = applicationContext
         val msg = if (existing == null) "공유 카메라에 추가했어요 · 지금 모두에게 반영돼요" else "공유 카메라를 수정했어요 · 지금 모두에게 반영돼요"

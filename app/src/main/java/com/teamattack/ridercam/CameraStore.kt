@@ -81,8 +81,6 @@ object CameraStore {
         val sp = IntArray(n)
         val re = BooleanArray(n)
         val nm = Array(n) { "" }
-        val grid = HashMap<Long, ArrayList<Int>>()
-        var rc = 0
         for (i in 0 until n) {
             la[i] = tmpLat[i]
             lo[i] = tmpLon[i]
@@ -90,6 +88,47 @@ object CameraStore {
             sp[i] = tmpSpeed[i]
             re[i] = tmpRear[i]
             nm[i] = tmpName[i]
+        }
+        install(la, lo, ty, sp, re, nm)
+    }
+
+    /**
+     * v0.2.3 — 단위 테스트 전용: 에셋(Context) 없이 카메라 목록을 메모리에 직접 적재한다.
+     * JVM 테스트에서 내장 카메라 + 공유 카메라 중복 억제(SharedPriorityTest)를 검증할 때 사용.
+     */
+    @Synchronized
+    fun loadForTest(cams: List<Camera>) {
+        val n = cams.size
+        val la = DoubleArray(n)
+        val lo = DoubleArray(n)
+        val ty = IntArray(n)
+        val sp = IntArray(n)
+        val re = BooleanArray(n)
+        val nm = Array(n) { "" }
+        for (i in 0 until n) {
+            val c = cams[i]
+            la[i] = c.lat
+            lo[i] = c.lon
+            ty[i] = c.type
+            sp[i] = c.speed
+            re[i] = c.rear
+            nm[i] = c.name
+        }
+        install(la, lo, ty, sp, re, nm)
+    }
+
+    private fun install(
+        la: DoubleArray,
+        lo: DoubleArray,
+        ty: IntArray,
+        sp: IntArray,
+        re: BooleanArray,
+        nm: Array<String>
+    ) {
+        val n = la.size
+        val grid = HashMap<Long, ArrayList<Int>>()
+        var rc = 0
+        for (i in 0 until n) {
             if (re[i]) rc++
             val k = cellKey(floor(la[i] / CELL).toInt(), floor(lo[i] / CELL).toInt())
             var list = grid[k]

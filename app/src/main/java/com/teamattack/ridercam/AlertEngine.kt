@@ -90,6 +90,9 @@ object AlertEngine {
     private const val AHEAD_LIMIT_DEG = 100.0
     private const val REPORT_BASE_ID = 1_000_000
 
+    /** v0.2.3 — 이 거리(45m) 안에 활성 공유 카메라가 있으면 같은 지점의 내장 카메라보다 공유 카메라가 우선한다. */
+    const val SHARED_SUPPRESS_RADIUS_M = 45.0
+
     private val alerted = HashSet<Int>()
     private val lastAlertMs = HashMap<Int, Long>()
 
@@ -109,6 +112,40 @@ object AlertEngine {
         lastSharedMs.clear()
     }
 
+    /**
+     * v0.2.3 — 공유 카메라 우선(내장 카메라 중복 알림 억제).
+     * (lat, lon) 반경 SHARED_SUPPRESS_RADIUS_M(45m) 안에 활성 공유 카메라가 있고,
+     * 지금 알림 스위치로 그 공유 카메라가 대상이면 true.
+     * riderLat/riderLon/maxRiderDistM 을 주면 공유 카메라가 라이더 알림 반경(maxRiderDistM) 안에 있을 때만 억제한다
+     * (공유 카메라가 내장 카메라 근처에 있지만 라이더 반경 밖이면 내장 알림을 그대로 살린다).
+     * 예: 배명사거리 내장 양방향 후면 카메라 위에 "잠실 방향 287°" 공유 후면 카메라가 있으면
+     *     내장 카메라는 울리지 않고 공유 카메라의 방향 규칙(±55°)·멘트만 적용된다.
+     */
+    fun isSuppressedByShared(
+        lat: Double,
+        lon: Double,
+        shared: List<SharedCam>,
+        rearOn: Boolean,
+        generalOn: Boolean,
+        riderLat: Double = lat,
+        riderLon: Double = lon,
+        maxRiderDistM: Double = Double.MAX_VALUE
+    ): Boolean {
+        if (shared.isEmpty()) return false
+        for (c in shared) {
+            if (!c.isActive) continue
+            if (c.isRear) {
+                if (!rearOn) continue
+            } else {
+                if (!generalOn) continue
+            }
+            if (Geo.distance(lat, lon, c.lat, c.lng) > SHARED_SUPPRESS_RADIUS_M) continue
+            if (Geo.distance(riderLat, riderLon, c.lat, c.lng) > maxRiderDistM) continue
+            return true
+        }
+        return false
+    }
+
     fun evaluate(
         nowMs: Long,
         lat: Double,
@@ -117,7 +154,8 @@ object AlertEngine {
         speedMps: Float,
         threshold: Int,
         rearOn: Boolean,
-        generalOn: Boolean
+        generalOn: Boolean,
+        shared: List<SharedCam> = emptyList()
     ): AlertResult? {
         if (!rearOn && !generalOn) return null
         val radius = threshold + 80.0
@@ -138,6 +176,10 @@ object AlertEngine {
                 lastAlertMs.remove(i)
                 continue
             }
+            // v0.2.3 — 같은 지점(45m 내)에 활성 공유 카메라가 있고 라이더 알림 반경 안이면 내장 카메라는 건너뛴다(공유 카메라 우선).
+            if (shared.isNotEmpty() &&
+                isSuppressedByShared(cam.lat, cam.lon, shared, rearOn, generalOn, lat, lon, threshold.toDouble())
+            ) continue
             if (!moving) continue
             if (cam.rear) {
                 if (!rearOn) continue

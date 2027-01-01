@@ -284,6 +284,13 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
 
         val threshold = Prefs.distance(this)
         var announced = false
+        // v0.2.3 — 공유 카메라 목록을 먼저 읽어 두고 내장 카메라 판정에 넘긴다(같은 지점 중복 알림 억제 → 공유 카메라 우선).
+        var sharedCams: List<SharedCam> = emptyList()
+        try {
+            SharedCamStore.ensureLoaded(applicationContext)
+            sharedCams = SharedCamStore.cams
+        } catch (_: Exception) {
+        }
         if (storeReady && CameraStore.count > 0) {
             val res = AlertEngine.evaluate(
                 System.currentTimeMillis(),
@@ -293,7 +300,8 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
                 speed,
                 threshold,
                 Prefs.rearOn(this),
-                Prefs.generalOn(this)
+                Prefs.generalOn(this),
+                sharedCams
             )
             if (res != null) {
                 speak(res.message)
@@ -324,11 +332,10 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
             }
         }
         // v0.2.2 실시간 공유 카메라(방향별): 로컬 캐시로 즉시 판정 + 2분 간격 백그라운드 동기화
+        // v0.2.3 — 위에서 내장 카메라 판정에 같은 sharedCams 목록을 넘겨, 같은 지점 내장 카메라가 조용해도 공유 카메라가 이어서 판정된다.
         if (!announced) {
             try {
-                SharedCamStore.ensureLoaded(applicationContext)
-                val shared = SharedCamStore.cams
-                if (shared.isNotEmpty()) {
+                if (sharedCams.isNotEmpty()) {
                     val sr = AlertEngine.evaluateShared(
                         System.currentTimeMillis(),
                         location.latitude,
@@ -336,7 +343,7 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
                         heading,
                         speed,
                         threshold,
-                        shared,
+                        sharedCams,
                         Prefs.rearOn(this),
                         Prefs.generalOn(this)
                     )
