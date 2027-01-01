@@ -198,7 +198,7 @@
 - `Weather.kt` — weather-api 클라이언트 · 변화 감시 · 알림 · `WeatherActivity`
 - `Data.kt` — 로컬 SQLite(track_points · stays · camera_reports) · 타임라인/체류 감지 · 제보 큐
 - `TimelineActivity.kt` + `assets/timeline.html` — 타임라인 화면(Leaflet)
-- `MapActivity.kt` + `assets/map.html` — v0.2.6 지도에서 내장 후면 카메라 팝업 [✏ 위치·방향 수정 (공유 등록)](그 카메라 좌표에서 2단계 선택기 시작 · 위치 메모 라벨 자동 입력 · 저장 후 그 자리에 머무는 `endPicker(true)`/`focusSaved` · ◎ FAB 로 내 위치 복귀) + v0.2.5 전체 화면 후면 전용 지도(파란 내 위치 점·헤일로·방향 화살표 · 자동 추적 followMe · 드래그 시 일시정지 · ◎ FAB · ⚙/＋ FAB · 1.5km 이동 시 자동 재조회) + v0.2.4 지도 2단계 위치·방향 선택기 + 공유 후면 핀(45m 내 내장 억제) + 내 제보 핀 + 🔧 수리점 레이어
+- `MapActivity.kt` + `assets/map.html` — v0.2.6 지도에서 내장 후면 카메라 팝업의 **✏ 위치·방향 수정 (공유 등록)** 버튼(그 카메라 좌표에서 2단계 선택기 시작 · 위치 메모 라벨 자동 입력 · 저장 후 그 자리에 머무는 `endPicker(true)`/`focusSaved` · ◎ FAB 로 내 위치 복귀) + v0.2.5 전체 화면 후면 전용 지도(파란 내 위치 점·헤일로·방향 화살표 · 자동 추적 followMe · 드래그 시 일시정지 · ◎ FAB · ⚙/＋ FAB · 1.5km 이동 시 자동 재조회) + v0.2.4 지도 2단계 위치·방향 선택기 + 공유 후면 핀(45m 내 내장 억제) + 내 제보 핀 + 🔧 수리점 레이어
 - `BearingUtil.kt` — v0.2.4 핀 → 탭 지점 방위각(0~359° 정수) 순수 JVM 계산
 - `assets/repair_shops.tsv` — 내장 오토바이 수리점 60곳 (lat, lon, name, phone, addr, cat, osmid; OSM Overpass 2026-12-31 조회)
 - `CameraStore.kt` · `Prefs.kt`
