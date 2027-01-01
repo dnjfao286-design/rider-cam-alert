@@ -1,4 +1,4 @@
-# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.2.2
+# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.2.3
 
 배달 라이더용 **후면·전체 단속카메라 음성 알림 + 날씨·통제 + 상세 타임라인 + 후면카메라 제보 + 실시간 공유(방향별)** 안드로이드 앱
 (순수 Kotlin, AndroidX 없음). 플레이스토어 등록 없이 GitHub Actions에서 APK를 만들어 바로 설치합니다.
@@ -6,6 +6,33 @@
 ## 다운로드 (최신 APK)
 - GitHub Release: `https://github.com/dnjfao286-design/rider-cam-alert/releases/latest/download/rider-cam-alert-debug.apk`
 - Actions 빌드 Artifact: `Build APK` 워크플로 실행 결과의 `rider-cam-alert-debug-apk`
+
+## v0.2.3에서 새로 추가된 것 — 직관적 화살표 핀 · 공유 카메라 우선 · 지도 30초 자동 새로고침
+
+### 1. 한 방향 화살표 핀 (▲ → SVG 화살표)
+- 지도 공유 카메라 핀의 방향 표시를 `▲` 삼각형(삼방향처럼 보임)에서 **위쪽(0°=북)을 향한 굵은 한 방향 SVG 화살표**(긴 꼬리 + 뾰족한 촉, 흰색 채움 + 어두운 외곽선)로 교체하고 `heading_deg`만큼 회전
+  - 핀 크기 30px → **34px**, 화살표 24px, 회전 중심은 SVG 정중앙(`transform-origin: 50% 50%`), 아이콘 앵커 `[17,17]` → 회전해도 중심이 흔들리지 않음
+  - 보라(공유 후면) / 청록(공유 일반) 색 구분, 양방향(`heading_deg == null`)은 기존 `↔` 원형 핀 유지
+- 범례 문구 갱신: `➤화살표=단속 방향, ↔=양방향`
+
+### 2. 공유 카메라 우선 — 내장 카메라 중복 알림·마커 숨김
+- **알림 엔진**: 활성 공유 카메라가 내장 카메라 반경 **45m**(`AlertEngine.SHARED_SUPPRESS_RADIUS_M`) 안에 있고, 라이더 알림 반경 안이며 현재 후면/일반 스위치 대상이면 그 내장 카메라는 건너뛴다(공유 카메라의 방향 규칙 ±55°·멘트·구분이 우선)
+  - 예: 배명사거리 내장 양방향 후면 카메라(37.502454, 127.097061) 위에 공유 `잠실 방향 287°` 후면 카메라가 있으면 → 287° 접근은 공유 카메라가 **1번만** 알림, 107°(반대) 접근은 **아무 알림 없음**
+  - 45m 밖(약 100m 등)의 내장 카메라는 기존처럼 그대로 알림. 공유 카메라가 내장 카메라 근처라도 라이더 알림 반경 밖이면 내장 알림 유지. 공유 카메라가 없으면 기존 동작 그대로
+  - `AlertEngine.isSuppressedByShared(...)` · `AlertEngine.evaluate(..., shared = ...)` 추가, `AlertService.onFix`가 공유 카메라 목록을 내장 판정에 넘김
+- **지도**: 같은 위치(45m 내) 활성 공유 카메라가 있는 내장 마커(빨강/파랑 원)는 숨김(`map.html`의 `renderBuiltin()`/`nearShared()`) — 공유 카메라가 추가·수정·삭제되면 내장 마커도 다시 그림
+- **단위 테스트** `app/src/test/java/com/teamattack/ridercam/SharedPriorityTest.kt` 추가 (JVM, `CameraStore.loadForTest()`로 에셋 없이 내장 카메라 적재)
+  - 287° 접근 → 공유 알림 1회·중복 없음 / 107° 반대·287°±55° 밖 모든 방향 → 알림 없음 / 342° 경계 안쪽 → 공유 알림 / 100m 떨어진 내장 카메라 → 그대로 알림 / 45m 억제 반경·비활성·스위치 / 양방향 공유 대체 / 공유 없을 때 기존 동작
+
+### 3. 지도 화면 30초 주기 공유 카메라 자동 새로고침
+- `MapActivity`에 `Handler(Looper.getMainLooper())` 30초 주기(`SHARED_REFRESH_INTERVAL_MS = 30_000L`) 추가
+  - `onResume()`에서 시작, `onPause()`·`onDestroy()`에서 취소 → 백그라운드에서 배터리·데이터를 쓰지 않음
+  - 실패는 조용히(`force=false, showFailToast=false`) — 수동 `↻ 공유 새로고침`은 기존처럼 강제·실패 토스트
+
+### 4. 공유 카메라 제보·추가는 방향 필수
+- `＋ 카메라 추가` / `📍 현재 위치에 추가` / `✏ 수정` 다이얼로그에서 **단속 방향(0~359°)을 지정하지 않으면 저장되지 않는다** — `양방향` 선택을 없애고, 비어 있으면 `"방향을 선택해야 등록할 수 있어요"` 안내와 함께 저장 차단 (수정 다이얼로그도 동일)
+- 다이얼로그 방향 영역: **`🧭 현재 진행 방향 사용`** 버튼(주행 중이면 GPS 진행 방향을 그대로 채움) + **8방위 버튼(북 0°~북서 315°)** + 각도 직접 입력 + `−15°/+15°`, 방향 미선택 시 빨간 글씨로 `방향을 선택하세요` 표시
+- 기존에 저장된 `heading_deg == null`(양방향) 행의 **읽기·알림 지원은 그대로 유지** (레거시/서버 데이터 호환). 서버 `rider-cam-api`도 수정하지 않아 기존 라이브 행(`81d6afc6-…` 배명사거리 287°) 영향 없음
 
 ## v0.2.2에서 새로 추가된 것 — 실시간 공유 단속카메라 + 방향별 알림
 
@@ -93,6 +120,7 @@
 - `assets/repair_shops.tsv` — 내장 오토바이 수리점 60곳 (lat, lon, name, phone, addr, cat, osmid; OSM Overpass 2026-12-31 조회)
 - `CameraStore.kt` · `Prefs.kt`
 - `app/src/test/java/.../DirectionRuleTest.kt` — v0.2.2 방향 판정 단위 테스트
+- `app/src/test/java/.../SharedPriorityTest.kt` — v0.2.3 공유 카메라 우선(내장 중복 억제) 단위 테스트
 
 ## 빌드
-- GitHub Actions `.github/workflows/build-apk.yml` — JDK 17 + Gradle 8.9 + AGP 8.7.2 + Kotlin 2.0.21, `gradle testDebugUnitTest`(방향 판정 테스트) → `gradle assembleDebug` → Artifact + Release `v0.2.2`
+- GitHub Actions `.github/workflows/build-apk.yml` — JDK 17 + Gradle 8.9 + AGP 8.7.2 + Kotlin 2.0.21, `gradle testDebugUnitTest`(방향 판정 + 공유 우선 테스트) → `gradle assembleDebug` → Artifact + Release `v0.2.3`
