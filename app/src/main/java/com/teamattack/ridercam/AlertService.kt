@@ -107,6 +107,10 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
         }
         isRunning = true
         lastNotifText = summaryText()
+        try {
+            SharedCamStore.ensureLoaded(applicationContext)
+        } catch (_: Exception) {
+        }
         Thread {
             try {
                 CameraStore.ensureLoaded(applicationContext)
@@ -316,6 +320,32 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
                         showAlertNotification(rr.message)
                     }
                 }
+            } catch (_: Exception) {
+            }
+        }
+        // v0.2.2 실시간 공유 카메라(방향별): 로컬 캐시로 즉시 판정 + 2분 간격 백그라운드 동기화
+        if (!announced) {
+            try {
+                SharedCamStore.ensureLoaded(applicationContext)
+                val shared = SharedCamStore.cams
+                if (shared.isNotEmpty()) {
+                    val sr = AlertEngine.evaluateShared(
+                        System.currentTimeMillis(),
+                        location.latitude,
+                        location.longitude,
+                        heading,
+                        speed,
+                        threshold,
+                        shared,
+                        Prefs.rearOn(this),
+                        Prefs.generalOn(this)
+                    )
+                    if (sr != null) {
+                        speak(sr.message)
+                        showAlertNotification(sr.message)
+                    }
+                }
+                SharedCamStore.syncAsync(applicationContext, minIntervalMs = 120_000L)
             } catch (_: Exception) {
             }
         }

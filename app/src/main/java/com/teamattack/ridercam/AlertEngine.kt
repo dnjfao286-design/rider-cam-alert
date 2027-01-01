@@ -38,6 +38,33 @@ object Geo {
     }
 }
 
+/**
+ * v0.2.2 — 방향별 단속 판정 (순수 로직, 단위 테스트 대상).
+ *  - 카메라 heading_deg(단속 방향: 그 방향으로 달릴 때 단속되는 방향)와 라이더 진행 방향(bearing)의 각도차가 55° 이내일 때만 알림.
+ *  - 반대 방향(180° 차)이나 교차 방향(90° 차)에서는 울리지 않는다.
+ *  - heading_deg == null 이면 양방향 카메라 → 방향 조건 없음(모든 방향 허용).
+ *  - 방향 카메라는 이동 중(bearing 유효 + speed >= 1.5m/s)일 때만 판정한다.
+ */
+object DirectionRule {
+    const val MAX_ANGLE_DIFF_DEG = 55.0
+    const val DIRECTIONAL_MIN_SPEED_MPS = 1.5f
+
+    /** 두 방위각의 최소 각도차 (0..180). 음수·360 초과도 정규화. */
+    fun circularAngleDiff(a: Double, b: Double): Double {
+        var d = ((a - b) % 360.0 + 360.0) % 360.0
+        if (d > 180.0) d = 360.0 - d
+        return d
+    }
+
+    /** 이번 fix에서 이 카메라의 방향 조건이 맞는지. */
+    fun headingAllows(camHeadingDeg: Int?, riderBearingDeg: Double?, speedMps: Float): Boolean {
+        if (camHeadingDeg == null) return true
+        if (riderBearingDeg == null || riderBearingDeg.isNaN()) return false
+        if (speedMps < DIRECTIONAL_MIN_SPEED_MPS) return false
+        return circularAngleDiff(riderBearingDeg, camHeadingDeg.toDouble()) <= MAX_ANGLE_DIFF_DEG
+    }
+}
+
 data class AlertResult(
     val camIndex: Int,
     val distanceM: Int,
@@ -66,9 +93,20 @@ object AlertEngine {
     private val alerted = HashSet<Int>()
     private val lastAlertMs = HashMap<Int, Long>()
 
+    // v0.2.2 공유 카메라 상태 (id 기준 — 목록이 새로고침돼도 유지)
+    private val alertedShared = HashSet<String>()
+    private val lastSharedMs = HashMap<String, Long>()
+
     fun reset() {
         alerted.clear()
         lastAlertMs.clear()
+        alertedShared.clear()
+        lastSharedMs.clear()
+    }
+
+    fun resetShared() {
+        alertedShared.clear()
+        lastSharedMs.clear()
     }
 
     fun evaluate(
@@ -180,6 +218,104 @@ object AlertEngine {
         val distM = bestDist.toInt().coerceAtLeast(1)
         val dd = (((distM + 5) / 10) * 10).coerceAtLeast(10)
         return AlertResult(best, distM, true, "전방 ${dd}미터 후면 단속")
+    }
+
+    /**
+     * v0.2.2 — 실시간 공유 카메라(방향별) 판정.
+     *  - headingDeg != null: DirectionRule(각도차 <= 55°, speed >= 1.5m/s, bearing 필요) + 앞쪽 100° 이내일 때만.
+     *  - headingDeg == null(양방향): 기존 내장 카메라와 같은 규칙(이동 중 speed >= 3m/s, 앞쪽 100° 이내).
+     *  - 거리 이탈 시 재무장, 같은 카메라 15초 쿨다운, 20m 안 같은 방향 카메라 군집 처리.
+     */
+    fun evaluateShared(
+        nowMs: Long,
+        lat: Double,
+        lon: Double,
+        riderBearing: Double?,
+        speedMps: Float,
+        threshold: Int,
+        cams: List<SharedCam>,
+        rearOn: Boolean,
+        generalOn: Boolean
+    ): AlertResult? {
+        if (cams.isEmpty()) return null
+        if (!rearOn && !generalOn) return null
+        val resetDist = threshold + REARM_MARGIN_M
+        val moving = speedMps >= MIN_SPEED_MPS
+
+        var best: SharedCam? = null
+        var bestIdx = -1
+        var bestDist = Double.MAX_VALUE
+
+        for (k in cams.indices) {
+            val cam = cams[k]
+            if (!cam.isActive) continue
+            val key = cam.id
+            val d = Geo.distance(lat, lon, cam.lat, cam.lng)
+            if (d > resetDist) {
+                alertedShared.remove(key)
+                lastSharedMs.remove(key)
+                continue
+            }
+            if (cam.isRear) {
+                if (!rearOn) continue
+            } else {
+                if (!generalOn) continue
+            }
+            if (d > threshold) continue
+            if (alertedShared.contains(key)) continue
+
+            if (cam.headingDeg != null) {
+                // 방향 카메라: 단속 방향과 내 진행 방향이 55° 이내일 때만
+                if (!DirectionRule.headingAllows(cam.headingDeg, riderBearing, speedMps)) continue
+                if (riderBearing != null) {
+                    val brg = Geo.bearing(lat, lon, cam.lat, cam.lng)
+                    if (Geo.angleDiff(brg, riderBearing) > AHEAD_LIMIT_DEG) continue
+                }
+            } else {
+                // 양방향: 기존과 같은 속도·앞쪽 규칙만 적용, 방향 조건 없음
+                if (!moving) continue
+                if (riderBearing != null) {
+                    val brg = Geo.bearing(lat, lon, cam.lat, cam.lng)
+                    if (Geo.angleDiff(brg, riderBearing) > AHEAD_LIMIT_DEG) continue
+                }
+            }
+            if (d < bestDist) {
+                bestDist = d
+                bestIdx = k
+                best = cam
+            }
+        }
+        val cam = best ?: return null
+
+        val last = lastSharedMs[cam.id]
+        if (last != null && nowMs - last < COOLDOWN_MS) return null
+
+        // 같은 지점(20m) · 같은 방향 카메라 군집은 함께 알림됨 처리
+        for (i in cams.indices) {
+            val c = cams[i]
+            if (c.id == cam.id) continue
+            if (c.headingDeg != cam.headingDeg) continue
+            if (Geo.distance(cam.lat, cam.lng, c.lat, c.lng) <= CLUSTER_SHORT_M) {
+                alertedShared.add(c.id)
+            }
+        }
+        alertedShared.add(cam.id)
+        lastSharedMs[cam.id] = nowMs
+
+        val distM = bestDist.toInt().coerceAtLeast(1)
+        return AlertResult(bestIdx, distM, cam.isRear, sharedMessageFor(cam, distM))
+    }
+
+    /** 공유 카메라 멘트 — 방향 메모가 있으면 자연스럽게 넣는다. 예: "전방 30미터 천호 방향 후면 단속" */
+    fun sharedMessageFor(cam: SharedCam, distMeters: Int): String {
+        val d = (((distMeters + 5) / 10) * 10).coerceAtLeast(10)
+        val label = cam.directionLabel.trim()
+        val dirPart = if (label.isEmpty()) "" else "$label "
+        return if (cam.isRear) {
+            "전방 ${d}미터 ${dirPart}후면 단속"
+        } else {
+            "전방 ${d}미터 ${dirPart}단속 카메라"
+        }
     }
 
     /** 짧고 빠른 라이더용 멘트 (예: "전방 30미터 후면 단속"). */

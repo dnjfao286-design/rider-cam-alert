@@ -22,6 +22,10 @@ object Prefs {
     // v0.2.1 — 지도 오토바이 수리점 레이어 (기본 OFF)
     fun repairOn(c: Context): Boolean = sp(c).getBoolean("repair_on", false)
 
+    // v0.2.2 — 공유 카메라 작성자(앱에 기억) · 오프라인 로컬 캐시
+    fun sharedReporter(c: Context): String = sp(c).getString("shared_reporter", "") ?: ""
+    fun sharedCamsCache(c: Context): String = sp(c).getString("shared_cams_cache", "") ?: ""
+
     fun lastWeatherCheck(c: Context): Long = sp(c).getLong("last_weather_check", 0L)
     fun weatherSnapshot(c: Context): String = sp(c).getString("weather_snapshot", "") ?: ""
     fun seenChangeIds(c: Context): String = sp(c).getString("seen_change_ids", "") ?: ""
@@ -38,6 +42,8 @@ object Prefs {
     fun setDwellMin(c: Context, v: Int) { sp(c).edit().putInt("dwell_min", v).apply() }
     fun setReportsRearOn(c: Context, v: Boolean) { sp(c).edit().putBoolean("reports_rear_on", v).apply() }
     fun setRepairOn(c: Context, v: Boolean) { sp(c).edit().putBoolean("repair_on", v).apply() }
+    fun setSharedReporter(c: Context, v: String) { sp(c).edit().putString("shared_reporter", v).apply() }
+    fun setSharedCamsCache(c: Context, v: String) { sp(c).edit().putString("shared_cams_cache", v).apply() }
     fun setLastWeatherCheck(c: Context, v: Long) { sp(c).edit().putLong("last_weather_check", v).apply() }
     fun setWeatherSnapshot(c: Context, v: String) { sp(c).edit().putString("weather_snapshot", v).apply() }
     fun setSeenChangeIds(c: Context, v: String) { sp(c).edit().putString("seen_change_ids", v).apply() }

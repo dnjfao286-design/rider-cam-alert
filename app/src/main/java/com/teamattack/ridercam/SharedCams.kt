@@ -1,0 +1,274 @@
+package com.teamattack.ridercam
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * v0.2.2 — 송파 등에서 라이더들이 직접 입력해 실시간 공유하는 단속카메라.
+ *  camType: "rear" | "normal"
+ *  headingDeg: null = 양방향(모든 방향 알림), 0~359 = 그 방향으로 달릴 때만 알림(0=북, 90=동, 180=남, 270=서)
+ */
+data class SharedCam(
+    val id: String,
+    val lat: Double,
+    val lng: Double,
+    val camType: String,
+    val headingDeg: Int?,
+    val directionLabel: String,
+    val memo: String,
+    val reporter: String,
+    val isActive: Boolean = true,
+    val updatedAt: String = ""
+) {
+    val isRear: Boolean get() = camType == "rear"
+}
+
+/** JSONObject → SharedCam. 잘못된 좌표면 null. */
+fun parseSharedCam(o: JSONObject): SharedCam? {
+    val id = if (o.isNull("id")) "" else o.optString("id", "")
+    if (id.isBlank()) return null
+    val lat = o.optDouble("lat", Double.NaN)
+    val lng = o.optDouble("lng", Double.NaN)
+    if (lat.isNaN() || lng.isNaN()) return null
+    val heading = if (o.isNull("heading_deg")) null else {
+        val h = o.optInt("heading_deg", -1)
+        if (h in 0..359) h else null
+    }
+    fun s(k: String): String = if (o.isNull(k)) "" else o.optString(k, "").trim()
+    val ct = s("cam_type").let { if (it == "normal") "normal" else "rear" }
+    return SharedCam(
+        id = id,
+        lat = lat,
+        lng = lng,
+        camType = ct,
+        headingDeg = heading,
+        directionLabel = s("direction_label"),
+        memo = s("memo"),
+        reporter = s("reporter"),
+        isActive = o.optBoolean("is_active", true),
+        updatedAt = s("updated_at")
+    )
+}
+
+/**
+ * rider-cam-api Edge Function 클라이언트 (서울 수파베이스 team-attack-live).
+ * APK에는 어떤 비밀키도 넣지 않는다 — 서버 쪽 Edge Function이 service_role로 전용 테이블 rider_cam_shared만 다룬다.
+ */
+object SharedCamApi {
+    const val BASE = "https://hmyukcqlynanbbzjtxbf.supabase.co/functions/v1/rider-cam-api"
+
+    data class Result(val ok: Boolean, val camera: SharedCam? = null, val error: String = "")
+
+    private fun http(method: String, url: String, body: JSONObject?): JSONObject? {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(url).openConnection() as HttpURLConnection)
+            conn.connectTimeout = 8000
+            conn.readTimeout = 15000
+            conn.requestMethod = method
+            conn.setRequestProperty("Accept", "application/json")
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            if (text.isBlank()) return null
+            return JSONObject(text)
+        } catch (_: Exception) {
+            return null
+        } finally {
+            try {
+                conn?.disconnect()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** 활성 공유 카메라 목록. 실패(오프라인 등)면 null. */
+    fun list(): List<SharedCam>? {
+        val o = http("GET", "$BASE?action=list", null) ?: return null
+        if (!o.optBoolean("ok", false)) return null
+        val arr = o.optJSONArray("cameras") ?: return emptyList()
+        val out = ArrayList<SharedCam>()
+        for (i in 0 until arr.length()) {
+            val c = arr.optJSONObject(i) ?: continue
+            val cam = parseSharedCam(c) ?: continue
+            out.add(cam)
+        }
+        return out
+    }
+
+    private fun one(o: JSONObject?): Result {
+        if (o == null) return Result(false, error = "네트워크 오류")
+        if (!o.optBoolean("ok", false)) {
+            return Result(false, error = if (o.isNull("error")) "오류" else o.optString("error", "오류"))
+        }
+        val cam = o.optJSONObject("camera")?.let { parseSharedCam(it) }
+        return Result(true, camera = cam)
+    }
+
+    fun add(
+        lat: Double,
+        lng: Double,
+        camType: String,
+        headingDeg: Int?,
+        directionLabel: String,
+        memo: String,
+        reporter: String
+    ): Result {
+        val b = JSONObject()
+        b.put("action", "add")
+        b.put("lat", lat)
+        b.put("lng", lng)
+        b.put("cam_type", camType)
+        if (headingDeg == null) b.put("heading_deg", JSONObject.NULL) else b.put("heading_deg", headingDeg)
+        b.put("direction_label", directionLabel)
+        b.put("memo", memo)
+        b.put("reporter", reporter)
+        return one(http("POST", BASE, b))
+    }
+
+    fun update(
+        id: String,
+        lat: Double,
+        lng: Double,
+        camType: String,
+        headingDeg: Int?,
+        directionLabel: String,
+        memo: String,
+        reporter: String
+    ): Result {
+        val b = JSONObject()
+        b.put("action", "update")
+        b.put("id", id)
+        b.put("lat", lat)
+        b.put("lng", lng)
+        b.put("cam_type", camType)
+        if (headingDeg == null) b.put("heading_deg", JSONObject.NULL) else b.put("heading_deg", headingDeg)
+        b.put("direction_label", directionLabel)
+        b.put("memo", memo)
+        b.put("reporter", reporter)
+        return one(http("POST", BASE, b))
+    }
+
+    fun delete(id: String): Result {
+        val b = JSONObject()
+        b.put("action", "delete")
+        b.put("id", id)
+        val o = http("POST", BASE, b)
+        if (o == null) return Result(false, error = "네트워크 오류")
+        if (!o.optBoolean("ok", false)) {
+            return Result(false, error = if (o.isNull("error")) "오류" else o.optString("error", "오류"))
+        }
+        return Result(true)
+    }
+}
+
+/**
+ * 공유 카메라 메모리 + 로컬 캐시(SharedPreferences JSON) + 실시간 동기화.
+ * - 오프라인이어도 마지막으로 받아 둔 목록으로 지도 표시·알림이 계속 동작한다.
+ * - refresh()는 네트워크 호출(블로킹), syncAsync()는 스로틀 걸린 백그라운드 동기화.
+ */
+object SharedCamStore {
+    @Volatile
+    var cams: List<SharedCam> = emptyList()
+        private set
+
+    @Volatile
+    private var cacheLoaded = false
+
+    private val lock = Any()
+    private var syncing = false
+    private var lastAttemptMs = 0L
+
+    fun ensureLoaded(c: Context) {
+        if (cacheLoaded) return
+        synchronized(lock) {
+            if (cacheLoaded) return
+            cacheLoaded = true
+            cams = decodeCache(Prefs.sharedCamsCache(c.applicationContext))
+        }
+    }
+
+    /** 네트워크에서 최신 목록을 받아 메모리·캐시 갱신. 성공 시 true, 실패 시 캐시 유지하고 false. */
+    fun refresh(c: Context): Boolean {
+        val app = c.applicationContext
+        val list = SharedCamApi.list() ?: return false
+        cams = list
+        Prefs.setSharedCamsCache(app, encodeCache(list))
+        return true
+    }
+
+    /**
+     * 백그라운드 동기화. minIntervalMs 안에 이미 시도했으면 건너뛴다(force=true면 무시).
+     * onDone(ok) — 성공 true, 실패 false, 이미 동기화 중이거나 간격 안이라 건너뜀 null.
+     */
+    fun syncAsync(c: Context, minIntervalMs: Long = 5000L, force: Boolean = false, onDone: ((Boolean?) -> Unit)? = null) {
+        val app = c.applicationContext
+        ensureLoaded(app)
+        val start: Boolean
+        synchronized(lock) {
+            val now = System.currentTimeMillis()
+            if (syncing || (!force && now - lastAttemptMs < minIntervalMs)) {
+                start = false
+            } else {
+                syncing = true
+                lastAttemptMs = now
+                start = true
+            }
+        }
+        if (!start) {
+            onDone?.invoke(null)
+            return
+        }
+        Thread {
+            var ok = false
+            try {
+                ok = refresh(app)
+            } catch (_: Exception) {
+            }
+            synchronized(lock) { syncing = false }
+            onDone?.invoke(ok)
+        }.start()
+    }
+
+    private fun encodeCache(list: List<SharedCam>): String {
+        val arr = JSONArray()
+        for (c in list) {
+            val o = JSONObject()
+            o.put("id", c.id)
+            o.put("lat", c.lat)
+            o.put("lng", c.lng)
+            o.put("cam_type", c.camType)
+            if (c.headingDeg == null) o.put("heading_deg", JSONObject.NULL) else o.put("heading_deg", c.headingDeg)
+            o.put("direction_label", c.directionLabel)
+            o.put("memo", c.memo)
+            o.put("reporter", c.reporter)
+            o.put("is_active", c.isActive)
+            o.put("updated_at", c.updatedAt)
+            arr.put(o)
+        }
+        return arr.toString()
+    }
+
+    private fun decodeCache(raw: String): List<SharedCam> {
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val out = ArrayList<SharedCam>()
+            for (i in 0 until arr.length()) {
+                val c = arr.optJSONObject(i) ?: continue
+                parseSharedCam(c)?.let { out.add(it) }
+            }
+            out
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+}

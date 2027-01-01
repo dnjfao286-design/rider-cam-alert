@@ -10,6 +10,9 @@ import android.graphics.Color
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.View
 import android.webkit.JavascriptInterface
@@ -17,7 +20,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
@@ -32,12 +39,17 @@ import java.util.Date
 import java.util.Locale
 
 /** Shows nearby cameras (within 4 km) on a Leaflet/OSM map: red = 후면, blue = 일반.
- *  v0.2.1: optional 🔧 motorcycle repair shop layer (default OFF, persisted). */
+ *  v0.2.1: optional 🔧 motorcycle repair shop layer (default OFF, persisted).
+ *  v0.2.2: 실시간 공유 카메라(방향별) — 지도 탭/길게 누르기/현재 위치로 추가, 핀 팝업에서 수정·삭제, 새로고침. */
 class MapActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var info: TextView
     private lateinit var repairBtn: Button
+    private lateinit var addBtn: Button
     private var baseMsg = ""
+    private var pageLoaded = false
+    private var addMode = false
+    private var builtinN = -1
 
     private var repairOn = false
     @Volatile private var repairSeq = 0
@@ -101,6 +113,47 @@ class MapActivity : Activity() {
 
         root.addView(top)
 
+        // v0.2.2 — 공유 카메라: 추가/현재 위치에 추가/새로고침 (가로 스크롤 툴바)
+        val shareScroll = HorizontalScrollView(this)
+        shareScroll.isHorizontalScrollBarEnabled = false
+        val shareRow = LinearLayout(this)
+        shareRow.orientation = LinearLayout.HORIZONTAL
+        shareRow.setPadding(dp(10), 0, dp(10), dp(2))
+
+        fun smallBtn(text: String, bg: String, fg: Int): Button {
+            val b = Button(this)
+            b.text = text
+            b.isAllCaps = false
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            b.setPadding(dp(10), 0, dp(10), 0)
+            b.minWidth = 0
+            b.setTextColor(fg)
+            b.setBackgroundColor(Color.parseColor(bg))
+            return b
+        }
+
+        addBtn = smallBtn("＋ 카메라 추가", "#8E24AA", Color.WHITE)
+        addBtn.setOnClickListener { toggleAddMode() }
+        shareRow.addView(addBtn)
+
+        val addHereBtn = smallBtn("📍 현재 위치에 추가", "#8E24AA", Color.WHITE)
+        addHereBtn.setOnClickListener { addAtHere() }
+        val lpH = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        lpH.leftMargin = dp(6)
+        shareRow.addView(addHereBtn, lpH)
+
+        val sharedRefreshBtn = smallBtn("↻ 공유 새로고침", "#E0E0E0", Color.parseColor("#333333"))
+        sharedRefreshBtn.setOnClickListener {
+            syncShared(force = true, showFailToast = true)
+            Toast.makeText(this, "공유 카메라 새로고침 중…", Toast.LENGTH_SHORT).show()
+        }
+        val lpR = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        lpR.leftMargin = dp(6)
+        shareRow.addView(sharedRefreshBtn, lpR)
+
+        shareScroll.addView(shareRow)
+        root.addView(shareScroll)
+
         info = TextView(this)
         info.setPadding(dp(14), dp(2), dp(14), dp(6))
         info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -114,10 +167,13 @@ class MapActivity : Activity() {
         web.settings.allowFileAccess = true
         web.setBackgroundColor(Color.parseColor("#EEF0F2"))
         web.addJavascriptInterface(RepairBridge(), "AndroidRepair")
+        web.addJavascriptInterface(SharedBridge(), "AndroidShared")
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (repairOn) web.evaluateJavascript("window.setRepairEnabled(true)", null)
+                pageLoaded = true
                 feedCameras()
+                syncShared(force = false, showFailToast = false)
             }
 
             override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
@@ -456,11 +512,402 @@ class MapActivity : Activity() {
                 if (!isFinishing) {
                     web.evaluateJavascript(js, null)
                     web.evaluateJavascript(rjs, null)
-                    info.text = "$baseMsg · ${finalN}대 표시 · 내 제보 ${Reports.pendingCount(this) + Reports.uploadedCount(this)}건"
+                    builtinN = finalN
+                    refreshInfo()
                 }
             }
             if (Prefs.repairOn(this)) {
                 fetchRepair(lat, lon, here?.first, here?.second)
+            }
+        }.start()
+    }
+
+    // ── v0.2.2: 실시간 공유 카메라(방향별) — 지도 표시 · 추가/수정/삭제 · 동기화 ──
+
+    private fun refreshInfo() {
+        val sharedN = SharedCamStore.cams.size
+        val reportsN = Reports.pendingCount(this) + Reports.uploadedCount(this)
+        val b = if (builtinN >= 0) "${builtinN}대 표시" else "검색 중…"
+        info.text = "$baseMsg · $b · 내 제보 ${reportsN}건 · 공유 ${sharedN}대"
+    }
+
+    private fun shortTime(iso: String): String {
+        if (iso.isBlank()) return ""
+        return try {
+            val odt = java.time.OffsetDateTime.parse(iso)
+            val kst = odt.atZoneSameInstant(java.time.ZoneId.of("Asia/Seoul"))
+            java.time.format.DateTimeFormatter.ofPattern("MM/dd HH:mm").format(kst)
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun sharedJson(): String {
+        val arr = JSONArray()
+        for (c in SharedCamStore.cams) {
+            val o = JSONObject()
+            o.put("i", c.id)
+            o.put("a", c.lat)
+            o.put("o", c.lng)
+            o.put("ct", c.camType)
+            if (c.headingDeg == null) o.put("h", JSONObject.NULL) else o.put("h", c.headingDeg)
+            o.put("dl", c.directionLabel)
+            o.put("m", c.memo)
+            o.put("rp", c.reporter)
+            o.put("u", shortTime(c.updatedAt))
+            o.put("act", c.isActive)
+            arr.put(o)
+        }
+        return arr.toString()
+    }
+
+    private fun pushSharedToMap() {
+        if (!pageLoaded) return
+        val js = "window.setSharedCams(${sharedJson()})"
+        runOnUiThread {
+            if (!isFinishing) web.evaluateJavascript(js, null)
+        }
+    }
+
+    private fun syncShared(force: Boolean, showFailToast: Boolean) {
+        SharedCamStore.ensureLoaded(applicationContext)
+        pushSharedToMap()
+        if (pageLoaded) refreshInfo()
+        SharedCamStore.syncAsync(applicationContext, force = force) { ok ->
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (ok == true) {
+                    pushSharedToMap()
+                    refreshInfo()
+                } else if (ok == false && showFailToast) {
+                    Toast.makeText(this, "공유 카메라를 불러오지 못했어요 (오프라인 · 저장된 ${SharedCamStore.cams.size}대 표시)", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun updateAddBtn() {
+        if (addMode) {
+            addBtn.text = "✖ 추가 취소"
+            addBtn.setBackgroundColor(Color.parseColor("#D84315"))
+        } else {
+            addBtn.text = "＋ 카메라 추가"
+            addBtn.setBackgroundColor(Color.parseColor("#8E24AA"))
+        }
+    }
+
+    private fun toggleAddMode() {
+        addMode = !addMode
+        updateAddBtn()
+        if (pageLoaded) web.evaluateJavascript("window.setAddMode($addMode)", null)
+        if (addMode) {
+            Toast.makeText(this, "지도에서 카메라 위치를 탭하거나 길게 눌러 주세요", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun addAtHere() {
+        val here = currentLocation()
+        if (here == null) {
+            Toast.makeText(this, "현재 위치를 알 수 없어요. 위치 권한을 허용해 주세요", Toast.LENGTH_LONG).show()
+            return
+        }
+        addMode = false
+        updateAddBtn()
+        if (pageLoaded) web.evaluateJavascript("window.setAddMode(false)", null)
+        showSharedDialog(null, here.first, here.second)
+    }
+
+    /** JS bridge — 지도 탭/길게 누르기로 추가, 팝업에서 수정·삭제. */
+    private inner class SharedBridge {
+        @JavascriptInterface
+        fun pickAdd(lat: Double, lng: Double) {
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                addMode = false
+                updateAddBtn()
+                showSharedDialog(null, lat, lng)
+            }
+        }
+
+        @JavascriptInterface
+        fun edit(id: String) {
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                val cam = SharedCamStore.cams.firstOrNull { it.id == id }
+                if (cam == null) {
+                    Toast.makeText(this@MapActivity, "카메라 정보를 찾을 수 없어요. 새로고침 후 다시 시도해 주세요", Toast.LENGTH_SHORT).show()
+                } else {
+                    showSharedDialog(cam, cam.lat, cam.lng)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun delete(id: String) {
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                confirmDeleteShared(id)
+            }
+        }
+    }
+
+    private fun headingDesc(h: Int?): String {
+        if (h == null) return "양방향"
+        val names = arrayOf("북", "북동", "동", "남동", "남", "남서", "서", "북서")
+        return "${h}° · ${names[Math.round(h / 45.0).toInt() % 8]}"
+    }
+
+    private fun showSharedDialog(existing: SharedCam?, lat: Double, lng: Double) {
+        val isEdit = existing != null
+        val scroll = ScrollView(this)
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(20), dp(10), dp(20), dp(6))
+        scroll.addView(box)
+
+        val loc = TextView(this)
+        loc.text = String.format(Locale.US, "위치 %.5f, %.5f", lat, lng)
+        loc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        loc.setTextColor(Color.parseColor("#777777"))
+        box.addView(loc)
+
+        fun section(text: String) {
+            val t = TextView(this)
+            t.text = text
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            t.setTypeface(null, android.graphics.Typeface.BOLD)
+            t.setTextColor(Color.parseColor("#333333"))
+            t.setPadding(0, dp(10), 0, dp(2))
+            box.addView(t)
+        }
+
+        fun mkRadio(text: String): RadioButton {
+            val rb = RadioButton(this)
+            rb.text = text
+            rb.id = View.generateViewId()
+            rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            return rb
+        }
+
+        fun mkEdit(hint: String, value: String): EditText {
+            val e = EditText(this)
+            e.hint = hint
+            e.setText(value)
+            e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            e.setSingleLine(true)
+            box.addView(e, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            return e
+        }
+
+        // 구분
+        section("구분")
+        val rgType = RadioGroup(this)
+        rgType.orientation = RadioGroup.HORIZONTAL
+        val rbRear = mkRadio("후면 단속")
+        val rbNormal = mkRadio("일반 단속")
+        rgType.addView(rbRear)
+        rgType.addView(rbNormal)
+        if (existing?.camType == "normal") rbNormal.isChecked = true else rbRear.isChecked = true
+        box.addView(rgType)
+
+        // 단속 방향
+        section("단속 방향 (이 방향으로 달릴 때만 알림)")
+        val rgDir = RadioGroup(this)
+        rgDir.orientation = RadioGroup.HORIZONTAL
+        val rbBoth = mkRadio("양방향")
+        val rbDir = mkRadio("지정 방향")
+        rgDir.addView(rbBoth)
+        rgDir.addView(rbDir)
+        box.addView(rgDir)
+
+        val headingEdit = EditText(this)
+        headingEdit.inputType = InputType.TYPE_CLASS_NUMBER
+        headingEdit.hint = "각도 0~359 (0=북, 90=동, 180=남, 270=서)"
+        headingEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        headingEdit.setSingleLine(true)
+        val hInit = existing?.headingDeg
+        if (hInit != null) headingEdit.setText(hInit.toString())
+        box.addView(headingEdit, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        val preview = TextView(this)
+        preview.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        preview.setTextColor(Color.parseColor("#6A1B9A"))
+        box.addView(preview)
+
+        fun currentHeading(): Int? {
+            val h = headingEdit.text.toString().trim().toIntOrNull() ?: return null
+            return if (h in 0..359) h else null
+        }
+
+        fun updatePreview() {
+            val h = currentHeading()
+            preview.text = if (h == null) {
+                "지정 방향: 0~359 숫자를 넣거나 아래 8방위 버튼을 누르세요"
+            } else {
+                "선택한 각도: ${headingDesc(h)}"
+            }
+        }
+
+        fun setHeading(deg: Int) {
+            val d = ((deg % 360) + 360) % 360
+            headingEdit.setText(d.toString())
+            headingEdit.setSelection(headingEdit.text.length)
+            rbDir.isChecked = true
+            updatePreview()
+        }
+
+        headingEdit.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (s != null && s.isNotEmpty()) rbDir.isChecked = true
+                updatePreview()
+            }
+        })
+
+        // 8방위 버튼 (2줄 × 4개)
+        val dirNames = arrayOf("북", "북동", "동", "남동", "남", "남서", "서", "북서")
+        for (row in 0 until 2) {
+            val rowView = LinearLayout(this)
+            rowView.orientation = LinearLayout.HORIZONTAL
+            for (col in 0 until 4) {
+                val idx = row * 4 + col
+                val deg = idx * 45
+                val b = Button(this)
+                b.text = "${dirNames[idx]} $deg°"
+                b.isAllCaps = false
+                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                b.setPadding(0, 0, 0, 0)
+                b.minWidth = 0
+                b.setOnClickListener { setHeading(deg) }
+                val lp = LinearLayout.LayoutParams(0, dp(46), 1f)
+                if (col > 0) lp.leftMargin = dp(3)
+                rowView.addView(b, lp)
+            }
+            box.addView(rowView)
+        }
+
+        // 미세 각도 조정 ±15°
+        val fineRow = LinearLayout(this)
+        fineRow.orientation = LinearLayout.HORIZONTAL
+        val minus = Button(this)
+        minus.text = "−15°"
+        minus.isAllCaps = false
+        minus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        minus.minWidth = 0
+        minus.setOnClickListener { setHeading((currentHeading() ?: 0) - 15) }
+        val plus = Button(this)
+        plus.text = "+15°"
+        plus.isAllCaps = false
+        plus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        plus.minWidth = 0
+        plus.setOnClickListener { setHeading((currentHeading() ?: 0) + 15) }
+        val lpM = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        lpM.topMargin = dp(4)
+        fineRow.addView(minus, lpM)
+        val lpP = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        lpP.leftMargin = dp(6)
+        lpP.topMargin = dp(4)
+        fineRow.addView(plus, lpP)
+        box.addView(fineRow)
+
+        section("방향 메모 (선택) — 예: 천호 방향, 서하남IC 방향")
+        val dirMemo = mkEdit("예: 천호 방향", existing?.directionLabel ?: "")
+        section("위치 메모 (선택) — 예: 길동사거리")
+        val locMemo = mkEdit("예: 길동사거리", existing?.memo ?: "")
+        section("작성자 (선택, 앱에 기억)")
+        val reporter = mkEdit("예: 정승우", existing?.reporter?.takeIf { it.isNotBlank() } ?: Prefs.sharedReporter(this))
+
+        if (hInit != null) rbDir.isChecked = true else rbBoth.isChecked = true
+        updatePreview()
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle(if (isEdit) "✏ 공유 카메라 수정" else "＋ 공유 카메라 추가")
+            .setView(scroll)
+            .setNegativeButton("취소", null)
+            .setPositiveButton(if (isEdit) "수정" else "추가", null)
+        if (isEdit) builder.setNeutralButton("🗑 삭제", null)
+        val dlg = builder.create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val camType = if (rbNormal.isChecked) "normal" else "rear"
+                var heading: Int? = null
+                if (rbDir.isChecked) {
+                    val h = currentHeading()
+                    if (h == null) {
+                        Toast.makeText(this, "지정 방향은 0~359 사이 각도로 넣어 주세요 (또는 양방향 선택)", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    heading = h
+                }
+                val dl = dirMemo.text.toString().trim()
+                val memo = locMemo.text.toString().trim()
+                val rp = reporter.text.toString().trim()
+                if (rp.isNotBlank()) Prefs.setSharedReporter(this, rp)
+                dlg.dismiss()
+                saveShared(existing, lat, lng, camType, heading, dl, memo, rp)
+            }
+            if (isEdit && existing != null) {
+                dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                    dlg.dismiss()
+                    confirmDeleteShared(existing.id)
+                }
+            }
+        }
+        dlg.show()
+    }
+
+    private fun saveShared(
+        existing: SharedCam?, lat: Double, lng: Double, camType: String,
+        headingDeg: Int?, directionLabel: String, memo: String, reporter: String
+    ) {
+        val app = applicationContext
+        val msg = if (existing == null) "공유 카메라에 추가했어요 · 지금 모두에게 반영돼요" else "공유 카메라를 수정했어요 · 지금 모두에게 반영돼요"
+        Thread {
+            val res = if (existing == null) {
+                SharedCamApi.add(lat, lng, camType, headingDeg, directionLabel, memo, reporter)
+            } else {
+                SharedCamApi.update(existing.id, lat, lng, camType, headingDeg, directionLabel, memo, reporter)
+            }
+            if (res.ok) SharedCamStore.refresh(app)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (res.ok) {
+                    pushSharedToMap()
+                    refreshInfo()
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "저장 실패: ${res.error}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun confirmDeleteShared(id: String) {
+        val cam = SharedCamStore.cams.firstOrNull { it.id == id }
+        val title = cam?.let { (if (it.isRear) "후면" else "일반") + " 공유 카메라" } ?: "공유 카메라"
+        AlertDialog.Builder(this)
+            .setTitle("🗑 $title 삭제")
+            .setMessage("이 공유 카메라를 삭제할까요? 지금 모두의 지도와 알림에서 사라져요.")
+            .setNegativeButton("취소", null)
+            .setPositiveButton("삭제") { _, _ -> doDeleteShared(id) }
+            .show()
+    }
+
+    private fun doDeleteShared(id: String) {
+        val app = applicationContext
+        Thread {
+            val res = SharedCamApi.delete(id)
+            if (res.ok) SharedCamStore.refresh(app)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (res.ok) {
+                    pushSharedToMap()
+                    refreshInfo()
+                    Toast.makeText(this, "공유 카메라를 삭제했어요", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "삭제 실패: ${res.error}", Toast.LENGTH_LONG).show()
+                }
             }
         }.start()
     }

@@ -60,12 +60,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             runOnUiThread { updateDataNotes() }
         }.start()
         if (Prefs.weatherAlertOn(this)) WeatherScheduler.schedule(this)
+        // v0.2.2 — 앱 시작 시 공유 카메라를 미리 받아 둔다(오프라인 캐시 + 실시간 동기화)
+        try {
+            SharedCamStore.syncAsync(applicationContext, minIntervalMs = 30_000L)
+        } catch (_: Exception) {
+        }
     }
 
     override fun onResume() {
         super.onResume()
         updateStatus()
         updateReportStatus()
+        try {
+            SharedCamStore.ensureLoaded(applicationContext)
+            SharedCamStore.syncAsync(applicationContext, minIntervalMs = 30_000L)
+        } catch (_: Exception) {
+        }
     }
 
     override fun onDestroy() {
@@ -290,6 +300,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val lpMap = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52))
         root.addView(mapBtn, lpMap)
         mapBtn.setOnClickListener { startActivity(Intent(this, MapActivity::class.java)) }
+        val mapNote = label(
+            "📡 공유 카메라(방향별) 실시간 동기화 · 지도에서 길게 누르기 또는 ＋ 카메라 추가로 입력, 핀에서 수정·삭제\n" +
+                "예: 길동사거리 후면 → '천호 방향' 지정 시 천호 방향으로 달릴 때만 알림(서하남IC 방향은 조용)",
+            11f, false, Color.parseColor("#777777")
+        )
+        root.addView(mapNote)
 
         // ---- 라이더 후면카메라 제보
         root.addView(sectionTitle("라이더 후면카메라 제보"))
