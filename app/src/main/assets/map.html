@@ -3,15 +3,31 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0"/>
-<title>주변 단속카메라</title>
+<title>후면 단속카메라</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <style>
-html,body,#map{height:100%;margin:0;padding:0;background:#eef0f2;font-family:sans-serif}
-.legend{position:absolute;left:10px;bottom:16px;z-index:1000;background:rgba(255,255,255,.94);padding:8px 10px;border-radius:10px;font-size:12px;line-height:1.6;box-shadow:0 1px 6px rgba(0,0,0,.2)}
-.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
-#err{position:absolute;top:10px;left:10px;right:10px;z-index:1001;background:#fff3cd;border:1px solid #ffe08a;padding:8px 10px;border-radius:8px;font-size:13px;display:none}
-#repairStatus{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:1002;background:rgba(27,94,32,.95);color:#fff;padding:7px 14px;border-radius:18px;font-size:13px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,.25);white-space:nowrap;max-width:94%;overflow:hidden;text-overflow:ellipsis;display:none}
-#addBanner{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:1003;background:rgba(106,27,154,.96);color:#fff;padding:7px 14px;border-radius:18px;font-size:13px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,.3);white-space:nowrap;max-width:94%;overflow:hidden;text-overflow:ellipsis;display:none}
+html,body,#map{height:100%;margin:0;padding:0;background:#eef0f2;font-family:sans-serif;-webkit-tap-highlight-color:transparent}
+.legend{position:absolute;left:10px;bottom:30px;z-index:1000;background:rgba(255,255,255,.93);padding:7px 10px;border-radius:10px;font-size:11.5px;line-height:1.55;box-shadow:0 1px 6px rgba(0,0,0,.18)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}
+#err{position:absolute;top:60px;left:10px;right:10px;z-index:1001;background:#fff3cd;border:1px solid #ffe08a;padding:8px 10px;border-radius:8px;font-size:13px;display:none}
+#repairStatus{position:absolute;top:58px;left:50%;transform:translateX(-50%);z-index:1002;background:rgba(27,94,32,.95);color:#fff;padding:7px 14px;border-radius:18px;font-size:13px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,.25);white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis;display:none}
+/* v0.2.5 — 미니멀 플로팅 오버레이: 상단 뒤로/제목 pill + 오른쪽 아래 ⚙ · ＋ · ◎ FAB */
+#topPill{position:absolute;top:10px;left:10px;z-index:1005;display:flex;align-items:center;background:rgba(255,255,255,.96);border-radius:22px;box-shadow:0 2px 8px rgba(0,0,0,.22);padding:4px 14px 4px 4px}
+#topPill button{width:36px;height:36px;border-radius:50%;border:none;background:#F1F3F5;color:#1A1A1A;font-size:19px;font-weight:bold;line-height:1;margin-right:8px;padding:0}
+#topPill .pill-title{font-size:13.5px;font-weight:bold;color:#1A1A1A;white-space:nowrap}
+#fabCol{position:absolute;right:14px;bottom:18px;z-index:1005;display:flex;flex-direction:column;gap:10px}
+.fab{width:52px;height:52px;border-radius:50%;border:none;background:#fff;color:#333;font-size:22px;font-weight:bold;line-height:1;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.28);padding:0}
+.fab:active{transform:scale(.94)}
+.fab.follow{font-size:27px;color:#555;border:2px solid #D5DAE0;box-sizing:border-box}
+.fab.follow.on{background:#1E88E5;color:#fff;border:2px solid #fff;box-shadow:0 0 0 4px rgba(30,136,229,.28),0 3px 10px rgba(0,0,0,.3)}
+/* v0.2.5 — 내 위치: 파란 점 + 펄스 헤일로 + 진행 방향 화살표/콘 */
+.me-marker{background:none;border:none}
+.me-wrap{position:relative;width:72px;height:72px}
+.me-halo{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(30,136,229,.30);animation:mePulse 1.9s ease-out infinite}
+@keyframes mePulse{0%{transform:scale(.45);opacity:.85}70%{transform:scale(1.25);opacity:0}100%{transform:scale(1.25);opacity:0}}
+.me-arrow{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;transform-origin:50% 50%;pointer-events:none}
+.me-arrow svg{display:block;width:64px;height:64px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
+.me-dot{position:absolute;left:50%;top:50%;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;background:#1E88E5;border:3px solid #fff;box-sizing:border-box;box-shadow:0 1px 5px rgba(0,0,0,.45)}
 .repair-pin{background:none;border:none}
 .repair-pin .pin{width:28px;height:28px;border-radius:50%;background:#2E7D32;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;font-size:15px;line-height:1}
 .repair-pop{min-width:180px;max-width:260px;font-size:13px;line-height:1.5}
@@ -25,7 +41,6 @@ html,body,#map{height:100%;margin:0;padding:0;background:#eef0f2;font-family:san
 /* v0.2.3: ▲ 삼각형(삼방향처럼 보임) 대신 위쪽(0°=북)을 향한 굵은 한 방향 SVG 화살표(긴 꼬리+뾰족한 촉)로 교체, 핀 34px */
 .shared-pin{background:none;border:none}
 .shared-pin .pin{width:34px;height:34px;border-radius:50%;background:#7B1FA2;border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;color:#fff;font-size:19px;font-weight:bold;line-height:1;box-sizing:border-box}
-.shared-pin.normal .pin{background:#00695C}
 .shared-pin .pin.both{font-size:19px}
 .shared-pin .arw{display:block;width:24px;height:24px;transform-origin:50% 50%;filter:drop-shadow(0 0 1px rgba(0,0,0,.65))}
 .shared-pop{min-width:190px;max-width:260px;font-size:13px;line-height:1.55}
@@ -56,6 +71,15 @@ html,body,#map{height:100%;margin:0;padding:0;background:#eef0f2;font-family:san
 <body>
 <div id="map"></div>
 <div id="repairStatus"></div>
+<div id="topPill">
+  <button type="button" id="btnBack" aria-label="뒤로" title="뒤로">←</button>
+  <span class="pill-title">후면 단속카메라</span>
+</div>
+<div id="fabCol">
+  <button type="button" class="fab" id="fabSettings" aria-label="설정" title="설정">⚙</button>
+  <button type="button" class="fab" id="fabAdd" aria-label="카메라 추가" title="카메라 추가">＋</button>
+  <button type="button" class="fab follow on" id="fabFollow" aria-label="내 위치 추적" title="내 위치 추적">◎</button>
+</div>
 <div id="pick1" class="pick-panel">
   <div class="ptitle">1단계: 카메라 위치를 탭하거나 핀을 끌어 옮기세요</div>
   <div class="pinfo" id="pick1Info">위치</div>
@@ -80,19 +104,20 @@ html,body,#map{height:100%;margin:0;padding:0;background:#eef0f2;font-family:san
   </div>
 </div>
 <div class="legend" id="legend">
-  <div><span class="dot" style="background:#E53935"></span>후면 단속 카메라</div>
-  <div><span class="dot" style="background:#1E88E5"></span>일반 단속 (신호·과속·구간 등)</div>
+  <div><span class="dot" style="background:#E53935"></span>후면 단속 카메라 (내장)</div>
+  <div><span class="dot" style="background:#7B1FA2"></span>공유 후면 (➤화살표=단속 방향, ↔=양방향)</div>
   <div><span class="dot" style="background:#FDD835;border:1px solid #F57F17"></span>내 제보 (후면)</div>
-  <div><span class="dot" style="background:#7B1FA2"></span>공유 후면 · <span class="dot" style="background:#00695C"></span>공유 일반 (➤화살표=단속 방향, ↔=양방향)</div>
-  <div style="color:#666">공유 카메라와 같은 위치(45m 내)의 내장 카메라는 공유로 대체</div>
-  <div><span class="dot" style="background:#2E7D32"></span>🔧 오토바이 수리점 (토글 ON)</div>
+  <div><span class="dot" style="background:#2E7D32"></span>🔧 오토바이 수리점 (설정에서 ON)</div>
+  <div style="color:#666">후면 전용 · 같은 위치(45m 내) 내장은 공유로 대체</div>
 </div>
 <div id="err">지도(Leaflet/OpenStreetMap)를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-var map, userMarker, layer, reportLayer, repairLayer, sharedLayer, pickLayer, ready = false, pending = null, pendingReports = null, pendingShared = null;
+var map, layer, reportLayer, repairLayer, sharedLayer, pickLayer, ready = false, pending = null, pendingReports = null, pendingShared = null, pendingMe = null;
 var repairEnabled = false, repairLastCenter = null, repairLastAt = 0, userLat = null, userLon = null;
-var sharedCams = [], addMode = false;
+var sharedCams = [];
+// v0.2.5 — 내 위치 추적 상태 (지도 열면 자동 추적 ON, 사용자가 드래그하면 일시정지, ◎ FAB 로 재개)
+var meMarker = null, meAccCircle = null, followMe = true, followBeforePick = true;
 // v0.2.4 — 2단계 위치·방향 선택기 상태
 var picker = { on:false, mode:'add', id:'', lat:0, lng:0, heading:null, both:false, step:1, marker:null, line:null, tapMark:null, tapLat:null, tapLng:null };
 var builtinData = [];
@@ -105,13 +130,19 @@ function init(){
     return;
   }
   if (map) return;
-  map = L.map('map', {zoomControl:true, preferCanvas:true}).setView([37.5048, 127.0901], 14);
+  // v0.2.5 — 내비 스타일: 줌 17(교차로가 또렷한 거리 단위), 확대/축소 버튼은 숨기고 핀치줌 사용
+  map = L.map('map', {zoomControl:false, preferCanvas:true}).setView([37.5048, 127.0901], 17);
+  if (map.attributionControl) map.attributionControl.setPosition('bottomleft');
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'&copy; OpenStreetMap'}).addTo(map);
   layer = L.layerGroup().addTo(map);
   reportLayer = L.layerGroup().addTo(map);
   repairLayer = L.layerGroup().addTo(map);
   sharedLayer = L.layerGroup().addTo(map);
   pickLayer = L.layerGroup().addTo(map);
+  // v0.2.5 — 사용자가 지도를 직접 끌면 자동 추적을 일시정지한다(자유롭게 둘러보고 카메라를 추가·수정할 수 있게)
+  map.on('dragstart', function(){
+    if (followMe) { followMe = false; updateFollowUi(); }
+  });
   map.on('moveend', function(){
     if (!repairEnabled || !map) return;
     var c = map.getCenter();
@@ -133,11 +164,6 @@ function init(){
       } else if (picker.step === 2) {
         pickDirectionAt(e.latlng.lat, e.latlng.lng);
       }
-      return;
-    }
-    if (addMode && window.AndroidShared && window.AndroidShared.pickAdd) {
-      setAddMode(false);
-      window.AndroidShared.pickAdd(e.latlng.lat, e.latlng.lng);
     }
   });
   map.on('contextmenu', function(e){
@@ -153,8 +179,9 @@ function init(){
   if (pendingReports) { var pr = pendingReports; pendingReports = null; applyReports(pr); }
   if (pendingShared) { var ps = pendingShared; pendingShared = null; sharedCams = ps || []; applyShared(); }
   if (pending) { var p = pending; pending = null; apply(p.lat, p.lon, p.cams); }
+  if (pendingMe) { var pm = pendingMe; pendingMe = null; updateMyLocation(pm[0], pm[1], pm[2], pm[3]); }
   if (repairEnabled) setRepairEnabled(true);
-  if (addMode) setAddMode(true);
+  updateFollowUi();
 }
 
 function hav(a,b,c,d){
@@ -190,43 +217,123 @@ function setData(lat, lon, cams){
   apply(lat, lon, cams);
 }
 
+// v0.2.5 — 지도 중심/확대를 강제로 되돌리지 않는다. 내 위치 마커가 아직 없으면 현재 조회 위치로 먼저 띄우고 줌 17로 시작.
 function apply(lat, lon, cams){
   if (typeof L === 'undefined' || !map) return;
-  userLat = lat; userLon = lon;
   builtinData = cams || [];
-  if (userMarker) { map.removeLayer(userMarker); }
-  userMarker = L.circleMarker([lat, lon], {radius:8, color:'#0D47A1', weight:3, fillColor:'#42A5F5', fillOpacity:1})
-      .addTo(map).bindPopup('내 위치');
   renderBuiltin();
-  map.setView([lat, lon], 14);
+  if (!meMarker) {
+    setMePosition(lat, lon, null, 0);
+    if (followMe && !picker.on) map.setView([lat, lon], 17, {animate:false});
+  }
 }
 
-// v0.2.3 — 반경 45m 안에 활성 공유 카메라가 있는지
+// ── v0.2.5: 내 위치(파란 점 + 펄스 헤일로 + 진행 방향 화살표) · 자동 추적 ──
+function updateFollowUi(){
+  var fb = document.getElementById('fabFollow');
+  if (!fb) return;
+  if (followMe) fb.classList.add('on'); else fb.classList.remove('on');
+}
+
+function setMePosition(lat, lng, headingDeg, accuracyM){
+  if (typeof L === 'undefined' || !map) return;
+  userLat = lat; userLon = lng;
+  var hasHeading = (headingDeg !== null && headingDeg !== undefined && headingDeg !== '' && isFinite(Number(headingDeg)));
+  if (!meMarker) {
+    var icon = L.divIcon({
+      className: 'me-marker',
+      html: '<div class="me-wrap"><div class="me-halo"></div>'
+          + '<div class="me-arrow" style="display:none"><svg viewBox="0 0 64 64" aria-hidden="true">'
+          + '<path d="M32 3 L46 33 L32 26 L18 33 Z" fill="#1E88E5" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round"/>'
+          + '</svg></div><div class="me-dot"></div></div>',
+      iconSize: [72, 72], iconAnchor: [36, 36]
+    });
+    meMarker = L.marker([lat, lng], {icon: icon, interactive:false, keyboard:false, zIndexOffset: 1200}).addTo(map);
+  } else {
+    meMarker.setLatLng([lat, lng]);
+  }
+  var el = meMarker.getElement ? meMarker.getElement() : null;
+  if (el) {
+    var ar = el.querySelector('.me-arrow');
+    if (ar) {
+      if (hasHeading) {
+        ar.style.display = 'block';
+        ar.style.transform = 'rotate(' + Number(headingDeg).toFixed(1) + 'deg)';
+      } else {
+        ar.style.display = 'none';
+      }
+    }
+  }
+  var acc = Number(accuracyM);
+  if (isFinite(acc) && acc > 2) {
+    if (!meAccCircle) {
+      meAccCircle = L.circle([lat, lng], {radius: acc, color:'#1E88E5', weight:1, opacity:.35, fillColor:'#1E88E5', fillOpacity:.08, interactive:false}).addTo(map);
+    } else {
+      meAccCircle.setLatLng([lat, lng]);
+      meAccCircle.setRadius(acc);
+    }
+  } else if (meAccCircle) {
+    try { map.removeLayer(meAccCircle); } catch (e) {}
+    meAccCircle = null;
+  }
+  // 자동 추적 ON 이면 라이더가 항상 화면 중앙에 오도록 부드럽게 따라온다.
+  if (followMe && !picker.on) {
+    map.panTo([lat, lng], {animate: true, duration: 0.35});
+  }
+}
+
+function updateMyLocation(lat, lng, headingDeg, accuracyM){
+  lat = Number(lat); lng = Number(lng);
+  if (!isFinite(lat) || !isFinite(lng)) return;
+  if (headingDeg === undefined) headingDeg = null;
+  if (headingDeg !== null && headingDeg !== '' && !isFinite(Number(headingDeg))) headingDeg = null;
+  if (!ready || !map) { pendingMe = [lat, lng, headingDeg, accuracyM]; init(); return; }
+  setMePosition(lat, lng, headingDeg, accuracyM);
+}
+
+// ◎ 내 위치 추적 FAB: 즉시 내 위치로 복귀하고 자동 추적을 다시 켠다.
+function onFollowFab(){
+  followMe = true;
+  updateFollowUi();
+  if (!ready || !map) return;
+  if (userLat !== null && userLon !== null) {
+    map.setView([userLat, userLon], 17, {animate: true});
+  } else if (window.AndroidShared && window.AndroidShared.requestLocation) {
+    window.AndroidShared.requestLocation();
+  }
+}
+
+// v0.2.5 — 후면 전용: 활성 공유 카메라 중 '공유 후면'만 지도에 표시
+function isRearShared(s){
+  return !!s && s.act !== false && s.ct === 'rear';
+}
+
+// v0.2.3 — 반경 45m 안에 활성 공유 '후면' 카메라가 있는지
 function nearShared(lat, lng){
   for (var i = 0; i < sharedCams.length; i++) {
     var s = sharedCams[i];
-    if (!s || s.act === false) continue;
+    if (!isRearShared(s)) continue;
     if (hav(lat, lng, s.a, s.o) <= SHARED_OVERLAP_M) return true;
   }
   return false;
 }
 
-// v0.2.3 — 내장 카메라 마커 그리기. 같은 지점(45m 내)에 활성 공유 카메라가 있으면 내장 마커는 숨긴다(공유 핀이 우선).
+// v0.2.5 — 후면 내장 카메라 마커만 그린다(일반 카메라는 숨김). 같은 지점(45m 내)에 활성 공유 후면 카메라가 있으면 내장 마커는 숨긴다(공유 핀이 우선).
 function renderBuiltin(){
   if (typeof L === 'undefined' || !map || !layer) return;
   layer.clearLayers();
   for (var i = 0; i < builtinData.length; i++) {
     var c = builtinData[i];
+    if (!c.r) continue; // v0.2.5 — 후면 전용
     if (nearShared(c.a, c.o)) continue;
     var m = L.circleMarker([c.a, c.o], {
-      radius: c.r ? 8 : 6,
-      color: c.r ? '#B71C1C' : '#0D47A1',
+      radius: 8,
+      color: '#B71C1C',
       weight: 2,
-      fillColor: c.r ? '#E53935' : '#1E88E5',
-      fillOpacity: 0.85
+      fillColor: '#E53935',
+      fillOpacity: 0.9
     });
-    var html = '<b>' + escapeHtml(c.n || '(이름 없음)') + '</b><br/>'
-        + (c.r ? '후면 단속 카메라' : (TYPES[c.t] || '단속 카메라'))
+    var html = '<b>' + escapeHtml(c.n || '(이름 없음)') + '</b><br/>후면 단속 카메라'
         + (c.s ? '<br/>제한속도 ' + c.s + 'km/h' : '');
     m.bindPopup(html);
     m.addTo(layer);
@@ -242,8 +349,7 @@ function setSharedCams(list){
 }
 
 function sharedPopup(c){
-  var rear = c.ct === 'rear';
-  var h = '<div class="shared-pop"><b>📷 공유 ' + (rear ? '후면 단속' : '일반 단속') + '</b><br/>';
+  var h = '<div class="shared-pop"><b>📷 공유 후면 단속</b><br/>';
   if (c.h === null || c.h === undefined) {
     h += '방향: <b>양방향</b>';
     if (c.dl) h += ' <span style="color:#666">(' + escapeHtml(c.dl) + ')</span>';
@@ -266,8 +372,7 @@ function applyShared(){
   sharedLayer.clearLayers();
   for (var i = 0; i < sharedCams.length; i++) {
     var c = sharedCams[i];
-    if (c.act === false) continue;
-    var cls = 'shared-pin' + (c.ct === 'rear' ? '' : ' normal');
+    if (!isRearShared(c)) continue; // v0.2.5 — 후면 전용: 공유 후면 카메라만 표시
     var inner;
     if (c.h === null || c.h === undefined) {
       inner = '<div class="pin both">↔</div>';
@@ -277,8 +382,8 @@ function applyShared(){
             + '<path d="M12 0.9 L22.6 12.4 L15.1 12.4 L15.1 23 L8.9 23 L8.9 12.4 L1.4 12.4 Z" fill="#ffffff" stroke="#000000" stroke-opacity="0.55" stroke-width="1.2" stroke-linejoin="round"/>'
             + '</svg></div>';
     }
-    var icon = L.divIcon({className: cls, html: inner, iconSize:[34,34], iconAnchor:[17,17], popupAnchor:[0,-17]});
-    var mk = L.marker([c.a, c.o], {icon: icon, zIndexOffset: 500, title: (c.ct === 'rear' ? '공유 후면' : '공유 일반') + (c.m ? ' · ' + c.m : '')});
+    var icon = L.divIcon({className: 'shared-pin', html: inner, iconSize:[34,34], iconAnchor:[17,17], popupAnchor:[0,-17]});
+    var mk = L.marker([c.a, c.o], {icon: icon, zIndexOffset: 500, title: '공유 후면' + (c.m ? ' · ' + c.m : '')});
     mk.bindPopup(sharedPopup(c));
     mk.addTo(sharedLayer);
   }
@@ -303,6 +408,10 @@ function startPick(mode, id, lat, lng, heading, bothPreset){
   var la = (lat === null || lat === undefined) ? NaN : Number(lat);
   var lo = (lng === null || lng === undefined) ? NaN : Number(lng);
   if (!isFinite(la) || !isFinite(lo)) { var c = map.getCenter(); la = c.lat; lo = c.lng; }
+  // v0.2.5 — 선택 중에는 자동 추적을 잠시 멈춰 지도가 손가락과 싸우지 않게 한다(끝나면 원래대로 복귀)
+  followBeforePick = followMe;
+  followMe = false;
+  updateFollowUi();
   picker.on = true;
   picker.mode = mode || 'add';
   picker.id = id ? String(id) : '';
@@ -375,6 +484,11 @@ function clearPickLayers(){
   if (picker.marker) { try { map.removeLayer(picker.marker); } catch (e) {} picker.marker = null; }
 }
 
+function setOverlayForPick(hidden){
+  var fc = document.getElementById('fabCol'); if (fc) fc.style.display = hidden ? 'none' : 'flex';
+  var tp = document.getElementById('topPill'); if (tp) tp.style.display = hidden ? 'none' : 'flex';
+}
+
 function showPickStep(step){
   picker.step = step;
   var p1 = document.getElementById('pick1');
@@ -385,6 +499,7 @@ function showPickStep(step){
   if (p2) p2.style.display = (step === 2) ? 'block' : 'none';
   if (nd) nd.style.display = (step === 1) ? 'flex' : 'none';
   if (lg) lg.style.display = picker.on ? 'none' : 'block';
+  setOverlayForPick(!!picker.on);
   if (picker.marker && picker.marker.dragging) {
     if (step === 1 && picker.marker.dragging.enable) picker.marker.dragging.enable();
     if (step === 2 && picker.marker.dragging.disable) picker.marker.dragging.disable();
@@ -543,6 +658,10 @@ function endPicker(){
   if (p2) p2.style.display = 'none';
   if (nd) nd.style.display = 'none';
   if (lg) lg.style.display = 'block';
+  setOverlayForPick(false);
+  // v0.2.5 — 선택 전에 자동 추적 중이었으면 다시 켠다
+  followMe = followBeforePick;
+  updateFollowUi();
   notifyPickState(false);
 }
 
@@ -556,23 +675,6 @@ function notifyPickState(active){
   try {
     if (window.AndroidShared && window.AndroidShared.pickState) window.AndroidShared.pickState(!!active);
   } catch (e) {}
-}
-
-function wirePickerButtons(){
-  var b;
-  b = document.getElementById('pick1Cancel'); if (b) b.addEventListener('click', cancelPicker);
-  b = document.getElementById('pick1Next'); if (b) b.addEventListener('click', pickNext);
-  b = document.getElementById('pick2Back'); if (b) b.addEventListener('click', pickBack);
-  b = document.getElementById('pick2Both'); if (b) b.addEventListener('click', pickBoth);
-  b = document.getElementById('pick2Save'); if (b) b.addEventListener('click', pickSave);
-}
-wirePickerButtons();
-
-function setAddMode(on){
-  addMode = !!on;
-  var b = document.getElementById('addBanner');
-  if (b) b.style.display = addMode ? 'block' : 'none';
-  if (map) { var el = map.getContainer(); el.style.cursor = addMode ? 'crosshair' : ''; }
 }
 
 function editShared(id){
@@ -645,19 +747,43 @@ function escapeHtml(s){
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+// v0.2.5 — 미니멀 플로팅 오버레이 버튼 연결
+function wireControls(){
+  var b;
+  b = document.getElementById('pick1Cancel'); if (b) b.addEventListener('click', cancelPicker);
+  b = document.getElementById('pick1Next'); if (b) b.addEventListener('click', pickNext);
+  b = document.getElementById('pick2Back'); if (b) b.addEventListener('click', pickBack);
+  b = document.getElementById('pick2Both'); if (b) b.addEventListener('click', pickBoth);
+  b = document.getElementById('pick2Save'); if (b) b.addEventListener('click', pickSave);
+  b = document.getElementById('btnBack'); if (b) b.addEventListener('click', function(){
+    if (window.AndroidShared && window.AndroidShared.closeMap) window.AndroidShared.closeMap();
+  });
+  b = document.getElementById('fabAdd'); if (b) b.addEventListener('click', function(){
+    if (picker.on) return;
+    if (window.AndroidShared && window.AndroidShared.addRequest) window.AndroidShared.addRequest();
+    else startAddPicker(userLat, userLon);
+  });
+  b = document.getElementById('fabSettings'); if (b) b.addEventListener('click', function(){
+    if (window.AndroidShared && window.AndroidShared.openSettings) window.AndroidShared.openSettings();
+  });
+  b = document.getElementById('fabFollow'); if (b) b.addEventListener('click', onFollowFab);
+}
+wireControls();
+
 window.setData = setData;
 window.setReports = setReports;
 window.setRepairEnabled = setRepairEnabled;
 window.setRepairStatus = setRepairStatus;
 window.setRepairShops = setRepairShops;
 window.setSharedCams = setSharedCams;
-window.setAddMode = setAddMode;
 window.startAddPicker = startAddPicker;
 window.startEditPicker = startEditPicker;
 window.endPicker = endPicker;
 window.cancelPicker = cancelPicker;
 window.editShared = editShared;
 window.confirmDeleteShared = confirmDeleteShared;
+window.updateMyLocation = updateMyLocation;
+window.onFollowFab = onFollowFab;
 init();
 </script>
 </body>
