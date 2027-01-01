@@ -1,4 +1,4 @@
-# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.2.3
+# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.2.4
 
 배달 라이더용 **후면·전체 단속카메라 음성 알림 + 날씨·통제 + 상세 타임라인 + 후면카메라 제보 + 실시간 공유(방향별)** 안드로이드 앱
 (순수 Kotlin, AndroidX 없음). 플레이스토어 등록 없이 GitHub Actions에서 APK를 만들어 바로 설치합니다.
@@ -6,6 +6,29 @@
 ## 다운로드 (최신 APK)
 - GitHub Release: `https://github.com/dnjfao286-design/rider-cam-alert/releases/latest/download/rider-cam-alert-debug.apk`
 - Actions 빌드 Artifact: `Build APK` 워크플로 실행 결과의 `rider-cam-alert-debug-apk`
+
+## v0.2.4에서 새로 추가된 것 — 지도에서 찍는 2단계 위치·방향 선택기 · 통화 중에도 들리는 안내
+
+### 1. 지도에서 직관적으로 찍는 위치·방향 선택기 (추가·수정 공용)
+- 배명사거리처럼 상세 위치가 몇 m 어긋나는 공유 카메라를 **지도에서 바로 미세 수정**할 수 있게, 다이얼로그 대신 지도 위 2단계 선택기로 교체
+- 진입: **`＋ 카메라 추가`**(현재 위치 또는 지도 중심) · **`📍 현재 위치에 추가`** · **지도 길게 누르기** · 핀 팝업의 **`✏ 수정`**(그 카메라의 현재 위치·방향에서 그대로 시작)
+- **1단계 — 위치 찍기**: 지도 위에 큰 미리보기 핀(46px, 📍)이 뜨고, **핀을 끌거나 지도를 탭하면 그 자리로 이동**(위도·경도 6자리 = 약 0.1m 단위). 하단 **`↑ 북 5m` `↓ 남 5m` `← 서 5m` `→ 동 5m`** 버튼으로 5m씩 미세 이동, 상단 바에 현재 좌표 표시 + **`취소`** / **`다음: 방향 찍기 →`**
+- **2단계 — 방향 찍기 또는 양방향**: 상단 바 **`2단계: 단속 방향 쪽 지도를 탭하세요 (또는 ↔ 양방향)`**
+  - 지도(핀 밖)를 탭하면 **핀 → 탭 지점의 방위각 `heading_deg`(0~359°)** 을 계산해 **점선 방향선 + 탭 지점 마커 + 회전된 화살표 핀**으로 즉시 표시하고, `단속 방향 서 287° — 지도를 다시 탭하면 방향이 바뀝니다` 처럼 8방위 이름과 각도를 보여 준다. 다른 곳을 탭하면 즉시 회전
+  - **`↔ 양방향`** 버튼: 누르면 핀·선이 `↔` 양방향(`heading_deg = null`)으로 바뀌고 버튼이 강조(다시 누르면 해제). v0.2.3의 양방향 금지 규칙은 이 버튼 선택 방식으로 대체
+  - **`← 위치 다시`** 로 1단계로 돌아가 위치를 고치면, 찍어 둔 방향은 새 위치 기준으로 다시 계산
+  - 방향을 찍지도 `↔ 양방향`을 누르지도 않았으면 **`저장하기` 가 흐리게** 표시되고 누르면 `⚠ 방향을 찍거나 ↔ 양방향을 눌러 주세요` 안내로 저장이 막힌다
+- **3단계 — 저장 확인 시트**: `저장하기` → 위치·방향 요약(`서 287°` 또는 `↔ 양방향`) · **구분**(`후면 단속`/`일반 단속`, 수정 시 기존 값) · **방향/위치 메모**(수정 시 기존 값) · **작성자**(앱에 기억) → **`저장`** 하면 `rider-cam-api` `add`/`update` 즉시 호출 후 지도 선택기가 닫히고 공유 핀·내장 마커 45m 억제가 바로 갱신
+- 지도를 끌어 이동·손가락 확대/축소는 그대로 동작(탭만 받아 쓴다). 뒤로가기 버튼은 선택기가 켜져 있을 때 선택기만 닫는다
+- **단위 테스트** `app/src/test/java/.../BearingUtilTest.kt` (순수 JVM, `BearingUtil.headingDeg`): 북 0°·동 90°·남 180°·서 270°, **배명사거리(37.502454, 127.097061) → 삼전역(37.5048, 127.0873) = 287°**(라이브 공유 카메라 287°와 일치), 359.6°→0° 랩어라운드
+
+### 2. 통화 중에도 들리는 알림 음성 (Call-Safe Audio)
+- `AlertService.speak()` 에서 `KEY_PARAM_STREAM(STREAM_MUSIC)` 지정을 제거 → `onInit`의 **내비게이션 안내 오디오 속성**(`USAGE_ASSISTANCE_NAVIGATION_GUIDANCE` + `CONTENT_TYPE_SPEECH`)이 그대로 적용
+- **일시적 오디오 포커스**: 발음 직전 `AudioFocusRequest`(`AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, API 26+) 요청, `UtteranceProgressListener`의 `onDone`/`onError`/`onStop` 또는 15초 타임아웃 뒤 반납
+- **통화 중 진동 보조**: `AudioManager.mode` 가 `MODE_IN_CALL`/`MODE_IN_COMMUNICATION` 이면 블루투스 HFP가 TTS를 막아도 알아차리게 길게-짧게-길게(0.28s/0.12s/0.28s/0.12s/0.55s) 진동 패턴을 같이 울림(`android.permission.VIBRATE` 추가, 권한·진동 모터 없으면 조용히 통과)
+
+### 유지된 기존 기능 (v0.2.3)
+- 34px 한 방향 SVG 화살표 핀 · 같은 지점 45m 내 활성 공유 카메라가 있으면 내장 카메라 중복 알림·마커 숨김(공유 우선) · 지도 30초 자동 새로고침 · 데이터 테이블/서버(`rider-cam-api`) 무수정(라이브 행 `81d6afc6-…` 배명사거리 287° 그대로)
 
 ## v0.2.3에서 새로 추가된 것 — 직관적 화살표 핀 · 공유 카메라 우선 · 지도 30초 자동 새로고침
 
@@ -110,17 +133,19 @@
 
 ## 구조
 - `MainActivity.kt` — 설정 홈(거리·볼륨·날씨·타임라인·제보·공유 카메라 안내, 앱 시작 시 공유 동기화)
-- `AlertService.kt` — Foreground Service(GPS + TTS + 타임라인 기록 + 날씨 30분 체크 + 공유 카메라 2분 동기화·방향별 알림)
+- `AlertService.kt` — Foreground Service(GPS + TTS + 타임라인 기록 + 날씨 30분 체크 + 공유 카메라 2분 동기화·방향별 알림 + v0.2.4 일시적 오디오 포커스·통화 중 진동 보조)
 - `AlertEngine.kt` — 알림 판정 + 짧은 멘트 + 제보 카메라 판정 + `DirectionRule`(v0.2.2 방향 판정) + `evaluateShared`(공유 카메라)
 - `SharedCams.kt` — v0.2.2 공유 카메라 모델(`SharedCam`) · `rider-cam-api` 클라이언트 · 로컬 캐시 + 실시간 동기화(`SharedCamStore`)
 - `Weather.kt` — weather-api 클라이언트 · 변화 감시 · 알림 · `WeatherActivity`
 - `Data.kt` — 로컬 SQLite(track_points · stays · camera_reports) · 타임라인/체류 감지 · 제보 큐
 - `TimelineActivity.kt` + `assets/timeline.html` — 타임라인 화면(Leaflet)
-- `MapActivity.kt` + `assets/map.html` — 주변 카메라 + 내 제보 핀 + 🔧 수리점 ON/OFF 레이어 + v0.2.2 공유 카메라 핀·추가/수정/삭제 다이얼로그
+- `MapActivity.kt` + `assets/map.html` — 주변 카메라 + 내 제보 핀 + 🔧 수리점 ON/OFF 레이어 + v0.2.2 공유 카메라 핀 + v0.2.4 지도 2단계 위치·방향 선택기(추가·수정 공용)
+- `BearingUtil.kt` — v0.2.4 핀 → 탭 지점 방위각(0~359° 정수) 순수 JVM 계산
 - `assets/repair_shops.tsv` — 내장 오토바이 수리점 60곳 (lat, lon, name, phone, addr, cat, osmid; OSM Overpass 2026-12-31 조회)
 - `CameraStore.kt` · `Prefs.kt`
 - `app/src/test/java/.../DirectionRuleTest.kt` — v0.2.2 방향 판정 단위 테스트
 - `app/src/test/java/.../SharedPriorityTest.kt` — v0.2.3 공유 카메라 우선(내장 중복 억제) 단위 테스트
+- `app/src/test/java/.../BearingUtilTest.kt` — v0.2.4 지도 방향 선택기 방위각(북·동·남·서·배명사거리→삼전역 287°) 단위 테스트
 
 ## 빌드
-- GitHub Actions `.github/workflows/build-apk.yml` — JDK 17 + Gradle 8.9 + AGP 8.7.2 + Kotlin 2.0.21, `gradle testDebugUnitTest`(방향 판정 + 공유 우선 테스트) → `gradle assembleDebug` → Artifact + Release `v0.2.3`
+- GitHub Actions `.github/workflows/build-apk.yml` — JDK 17 + Gradle 8.9 + AGP 8.7.2 + Kotlin 2.0.21, `gradle testDebugUnitTest`(방향 판정 + 공유 우선 + 방위각 테스트) → `gradle assembleDebug` → Artifact + Release `v0.2.4`
