@@ -30,7 +30,7 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Unit tests (direction rule v0.2.2 + shared priority v0.2.3 + bearing v0.2.4)
+      - name: Unit tests (direction rule + shared priority + bearing)
         run: gradle testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee test.log
 
       - name: Build debug APK
@@ -70,9 +70,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v0.2.4"
-          TITLE="단속카메라 알림 v0.2.4 (지도에서 찍는 2단계 위치·방향 수정 · 통화 중 진동 안내)"
-          NOTES="v0.2.4 — 지도에서 직접 찍는 2단계 위치·방향 선택기 도입(＋ 카메라 추가 / 📍 현재 위치에 추가 / 길게 누르기 / ✏ 수정 모두 같은 흐름: 1단계 큰 미리보기 핀 드래그·지도 탭·5m 미세 이동 → 2단계 단속 방향 쪽 지도 탭(핀→탭 방위각·점선·회전 화살표·각도 표시) 또는 ↔ 양방향 버튼 → 3단계 저장 확인 시트(구분·메모·작성자) 후 즉시 저장·지도 갱신, 방향 미선택 시 저장 차단 안내), 안내 음성을 내비게이션 안내 오디오 속성으로 재생(KEY_PARAM_STREAM 제거) + AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK 일시적 오디오 포커스 획득·반납(onDone/onError·15초 타임아웃), 통화 중(MODE_IN_CALL·MODE_IN_COMMUNICATION)에는 구분되는 진동 패턴으로 보조 알림(VIBRATE 권한 추가), 순수 JVM 테스트 BearingUtilTest(북 0°·동 90°·남 180°·서 270°·배명사거리→삼전역 287°) 추가"
+          TAG="v0.2.5"
+          TITLE="단속카메라 알림 v0.2.5 (후면 전용 · 내비처럼 따라오는 실시간 지도 · 통합 설정 화면)"
+          NOTES="v0.2.5 — 후면 단속카메라 전용으로 정리(지도는 활성 공유 후면 카메라와 45m 내 공유로 대체되지 않은 내장 후면 카메라만 표시, 일반 내장 카메라 숨김, 알림은 후면만·일반 ON/OFF 스위치 제거·일반 알림 항상 OFF), 내비게이션처럼 따라오는 실시간 지도(파란 내 위치 점 + 펄스 헤일로 + 진행 방향 화살표, 지도 열면 자동 추적 ON·줌 17, MapActivity 가 onResume→onPause 사이 1초/2m 위치를 받아 window.updateMyLocation 으로 전달·부드럽게 panTo, 지도 드래그 시 자동 추적 일시정지, 오른쪽 아래 ◎ FAB 로 즉시 내 위치 복귀·추적 재개, 상단 뒤로/제목 pill + ⚙·＋·◎ 미니멀 플로팅 버튼만 남긴 전체 화면 지도, 주행 중 1.5km 이동 시 주변 후면 카메라 자동 재조회), 모든 설정을 한 화면에 모은 통합 설정 화면(알림 거리 슬라이더 20~200m·음성 볼륨·소리 테스트 / 수리점 레이어·공유 카메라 지금 동기화·제보 후면카메라 알림 / 후면카메라 제보·일괄 업로드·JSON 내보내기 / 날씨·통제 알림 / 위치·알림 권한·배터리 최적화 예외·상세 타임라인·앱 버전 v0.2.5), 홈 화면은 상태·알림 시작/일시정지·지도 열기·설정만 남긴 깔끔한 구성, v0.2.4 의 2단계 지도 위치·방향 선택기(선택 중 추적 일시정지)와 공유 우선 45m·±55° 방향 규칙·통화 중 진동·내비 오디오 TTS 유지, 라이브 공유 카메라 행 무수정"
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/rider-cam-alert-debug.apk -R "$GITHUB_REPOSITORY" --clobber
             gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --title "$TITLE" --notes "$NOTES"
