@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,8 +30,27 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Unit tests (direction rule v0.2.2)
+        run: gradle testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee test.log
+
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Report errors as annotations (on failure)
+        if: failure()
+        run: |
+          python3 - <<'EOF'
+          import os
+          for fn in ('test.log', 'build.log'):
+              if not os.path.exists(fn):
+                  continue
+              txt = open(fn, errors='replace').read()
+              lines = [l.rstrip() for l in txt.splitlines()]
+              errs = [l for l in lines if l.startswith('e: ') or ': error:' in l or 'FAILED' in l or 'Execution failed' in l or 'AssertionError' in l or 'expected:' in l]
+              for e in errs[:30]:
+                  e = e.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+                  print('::error::' + e[:900])
+          EOF
 
       - name: Prepare APK
         run: |
@@ -47,11 +70,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v0.2.1"
-          TITLE="단속카메라 알림 v0.2.1 (지도 수리점 ON/OFF 레이어)"
-          NOTES="v0.2.1 — 지도 화면 🔧 오토바이 수리점 ON/OFF 레이어(기본 OFF, 상태 저장), OpenStreetMap Overpass 실시간 조회 + 서울·수도권 내장 수리점 60곳(정비·수리 15곳) 병합, 이름·거리·주소·전화·카카오/네이버/geo 길찾기"
+          TAG="v0.2.2"
+          TITLE="단속카메라 알림 v0.2.2 (실시간 공유 카메라·방향별 알림·지도에서 추가/수정/삭제)"
+          NOTES="v0.2.2 — 송파 등에서 직접 입력하는 실시간 공유 단속카메라(수파베이스 rider_cam_shared + rider-cam-api Edge Function), 방향별 알림(헤딩 55° 이내일 때만, 반대·교차 방향은 조용, 양방향은 모든 방향), 지도에서 길게 누르기/＋카메라 추가/현재 위치에 추가 → 8방위·미세각도·메모 입력, 핀 팝업에서 수정·삭제, 오프라인 로컬 캐시, 방향 판정 단위 테스트 포함"
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/rider-cam-alert-debug.apk -R "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --title "$TITLE" --notes "$NOTES"
           else
             gh release create "$TAG" dist/rider-cam-alert-debug.apk -R "$GITHUB_REPOSITORY" --title "$TITLE" --notes "$NOTES" || \
             gh release upload "$TAG" dist/rider-cam-alert-debug.apk -R "$GITHUB_REPOSITORY" --clobber
