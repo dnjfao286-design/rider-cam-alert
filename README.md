@@ -1,4 +1,4 @@
-# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.2.6
+# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.3.0
 
 배달 라이더용 **후면 단속카메라 전용 음성 알림 + 내비처럼 따라오는 실시간 지도 + 통합 설정 화면 + 날씨·통제 + 상세 타임라인 + 후면카메라 제보 + 실시간 공유(방향별)** 안드로이드 앱
 (순수 Kotlin, AndroidX 없음). 플레이스토어 등록 없이 GitHub Actions에서 APK를 만들어 바로 설치합니다.
@@ -6,6 +6,37 @@
 ## 다운로드 (최신 APK)
 - GitHub Release: `https://github.com/dnjfao286-design/rider-cam-alert/releases/latest/download/rider-cam-alert-debug.apk`
 - Actions 빌드 Artifact: `Build APK` 워크플로 실행 결과의 `rider-cam-alert-debug-apk`
+
+## v0.3.0에서 바뀐 것 — 지도 엔진을 카카오맵(JavaScript SDK v2)으로 전환
+
+### 1. WebView 기본 URL = 카카오 JS SDK 에 등록된 도메인 (`MapActivity.kt`)
+- 카카오맵 JS SDK는 등록된 JS SDK 도메인의 **Origin/Referer**를 확인한다. `file:///android_asset/map.html`로 열면 Referer가 없어 SDK·타일이 401로 막히므로, `MapActivity`가 `assets/map.html`을 UTF-8 문자열로 읽어 **`loadDataWithBaseURL("https://appassets.androidplatform.net/", html, "text/html", "UTF-8", null)`** 로 올린다(등록 도메인: `appassets.androidplatform.net` · `dnjfao286-design.github.io` · `localhost`)
+- `javaScriptEnabled = true` · `domStorageEnabled = true` · `mixedContentMode = MIXED_CONTENT_ALWAYS_ALLOW` 확인. `allowFileAccess`는 더 이상 필요 없어 제거
+- Kakao Developers 앱 `라이더 단속카메라` (ID 1721310) · 카카오맵 API ON · JavaScript App Key `72bec22dfc7b6d4d2264923717c1a153`(도메인 제한 공개 키) · Native Android 패키지 `com.teamattack.ridercam`
+- SDK는 `autoload=false`로 부르고 `kakao.maps.load(callback)` 안에서 지도 생성. 로더 스크립트 `onerror`·9초 타임아웃이면 `카카오맵을 불러오지 못했어요 · 인터넷 연결을 확인해 주세요` 배너를 띄우고, 로드에 실패하면 최대 3회까지 4초 간격으로 다시 시도
+
+### 2. 기능 동등 이식 — Leaflet → Kakao Maps (`map.html`)
+- **지도**: 카카오 레벨 **3**(교차로가 또렷한 거리 단위 = Leaflet 줌 17)에서 시작. 시작 위치·이동·확대는 그대로이고, 카카오 저작권 표시는 지도 내부에 그려진다
+- **후면 전용 표시**: 활성 공유 후면 카메라(`cam_type == "rear"`)는 34px 보라 원 + 회전 화살표 SVG / `↔` 양방향 핀, 내장 후면 카메라(`rear == 1`)는 빨간 점(18px, 히트 영역 38px) — 모두 `kakao.maps.CustomOverlay`
+- **45m 공유 우선**: 45m 안에 활성 공유 후면 카메라가 있으면 내장 빨간 점을 숨긴다(`nearShared`, `SHARED_OVERLAP_M = 45`) — 알림 엔진(`AlertEngine.SHARED_SUPPRESS_RADIUS_M = 45.0`)과 동일 규칙 유지
+- **핀 팝업**: Kakao `CustomOverlay` 하나(`rc-pop`)를 모든 핀의 팝업으로 재사용. 핀 위에 흰 카드가 뜨고(아래 꼬리), 화면 가장자리(위·왼쪽·오른쪽)면 `map.panBy`로 지도를 살짝 밀어 카드가 잘리지 않게 한다
+  - 공유 후면 핀: 방향(`서 287°` / `↔ 양방향`)·메모·제보자·수정 시각 · **`✏ 수정`** · **`🗑 삭제`**
+  - 내장 후면 점: 이름·제한속도 · `저장하면 기존 빨간 점이 이 위치·방향으로 대체됩니다 (45m 내)` · **`✏ 위치·방향 수정 (공유 등록)`**
+  - 지도 빈 곳을 탭하면 닫히고, 열려 있던 카메라가 삭제·비활성·공유에 의해 숨겨지면 자동으로 닫힌다. 내 위치 파란 점 아래에 겹친 핀도 그대로 탭된다
+- **2단계 위치·방향 선택기(v0.2.4 + v0.2.6)**
+  - 1단계(위치): 카카오 **드래그 가능 마커**(`kakao.maps.Marker` + SVG `MarkerImage`, 46px 분홍 핀)를 끌거나 지도를 탭해 이동, `↑ 북·↓ 남·← 서·→ 동 5m` 미세 이동, `취소` / `다음: 방향 찍기 →`
+  - 2단계(방향): 지도를 탭하면 핀→탭 지점 방위각(`bearingDeg`)을 계산해 점선 `kakao.maps.Polyline`(`strokeStyle:'dash'`) + 끝 점(`CustomOverlay`) + 회전 화살표 핀(`setImage`로 즉시 교체), 또는 **`↔ 양방향`** 토글. `← 위치 다시`, `저장하기`
+  - 내장 카메라 수정(`startEditBuiltinPicker`)이면 위치 메모 자동 입력(`cleanBuiltinLabel`)·대체 안내 문구·레벨이 멀면 레벨 3으로 확대. 저장 후 `endPicker(true)` + `focusSaved(lat,lng)`로 그 자리에 머물고 **◎ FAB** 를 눌러야 내 위치·추적 복귀(먼 곳 저장 100m 규칙 그대로)
+- **길게 누르기**: 터치로 약 600ms 누르고 있거나(`pointerdown` 타이머) 데스크톱 오른쪽 클릭(`rightclick`)이면 그 지점에서 새 공유 후면 카메라 선택기를 연다(Leaflet `contextmenu` 대체, 직후 따라오는 지도 `click` 1회는 무시)
+- **내비 스타일 실시간 따라오기**: 파란 점 + 펄스 헤일로 + 진행 방향 화살표(`CustomOverlay`, 클릭 통과), 정확도 `kakao.maps.Circle`, 추적 중 `map.panTo(latLng)` 따라오기, 지도를 끌면(`dragstart`) 추적 일시정지, **◎ FAB** 로 내 위치 복귀·`map.jump(latLng, 3, {animate:true})` 추적 재개. 상단 `← 후면 단속카메라` pill · `⚙` · `＋` · `◎` FAB 그대로
+- **🔧 수리점 레이어**: 설정에서 ON이면 Overpass + 내장 TSV 수리점을 `CustomOverlay`(🔧)로 표시, 핀을 탭하면 전화 걸기(`tel:`)·카카오 길찾기·네이버지도·`geo:` 링크 팝업. 지도 이동이 멈출 때(`idle`) 새 중심 주변을 다시 조회(15초·1.5km 스로틀)
+- **내 제보 핀**(노란 점) 팝업도 동일하게 이식
+
+### 3. 그대로 유지 · 버전
+- `AlertService.kt` · `AlertEngine.kt` · `SharedCams.kt` · `Weather.kt` · `Data.kt` · `CameraStore.kt` · `Prefs.kt` · `TimelineActivity.kt` · `assets/timeline.html` · `assets/cameras.tsv` · `assets/repair_shops.tsv` 무수정
+- 단위 테스트 3종(`DirectionRuleTest` · `SharedPriorityTest` · `BearingUtilTest`) 파일 무수정 통과
+- `app/build.gradle`: `versionCode 9` / `versionName "0.3.0"` (홈 부제·설정 화면 표시도 v0.3.0, Overpass UA `rider-cam-alert/0.3.0`)
+- 라이브 Supabase 공유 카메라 행 `81d6afc6-34ec-4fc7-a0ea-97555f871513`(배명사거리 · rear · 287°) 무수정
 
 ## v0.2.6에서 새로 추가된 것 — 지도에서 어느 내장 후면 카메라든 바로 위치·방향 수정(공유 등록)
 
@@ -198,7 +229,7 @@
 - `Weather.kt` — weather-api 클라이언트 · 변화 감시 · 알림 · `WeatherActivity`
 - `Data.kt` — 로컬 SQLite(track_points · stays · camera_reports) · 타임라인/체류 감지 · 제보 큐
 - `TimelineActivity.kt` + `assets/timeline.html` — 타임라인 화면(Leaflet)
-- `MapActivity.kt` + `assets/map.html` — v0.2.6 지도에서 내장 후면 카메라 팝업의 **✏ 위치·방향 수정 (공유 등록)** 버튼(그 카메라 좌표에서 2단계 선택기 시작 · 위치 메모 라벨 자동 입력 · 저장 후 그 자리에 머무는 `endPicker(true)`/`focusSaved` · ◎ FAB 로 내 위치 복귀) + v0.2.5 전체 화면 후면 전용 지도(파란 내 위치 점·헤일로·방향 화살표 · 자동 추적 followMe · 드래그 시 일시정지 · ◎ FAB · ⚙/＋ FAB · 1.5km 이동 시 자동 재조회) + v0.2.4 지도 2단계 위치·방향 선택기 + 공유 후면 핀(45m 내 내장 억제) + 내 제보 핀 + 🔧 수리점 레이어
+- `MapActivity.kt` + `assets/map.html` — v0.3.0 지도 엔진 **카카오맵 JavaScript SDK v2** 전환(`loadDataWithBaseURL("https://appassets.androidplatform.net/", …)` · `kakao.maps.Map`/`CustomOverlay`/`Marker`/`Polyline`/`Circle` · autoload=false + `kakao.maps.load` · 오프라인 배너) 위에 v0.2.6 지도에서 내장 후면 카메라 팝업의 **✏ 위치·방향 수정 (공유 등록)** 버튼(그 카메라 좌표에서 2단계 선택기 시작 · 위치 메모 라벨 자동 입력 · 저장 후 그 자리에 머무는 `endPicker(true)`/`focusSaved` · ◎ FAB 로 내 위치 복귀) + v0.2.5 전체 화면 후면 전용 지도(파란 내 위치 점·헤일로·방향 화살표 · 자동 추적 followMe · 드래그 시 일시정지 · ◎ FAB · ⚙/＋ FAB · 1.5km 이동 시 자동 재조회) + v0.2.4 지도 2단계 위치·방향 선택기 + 공유 후면 핀(45m 내 내장 억제) + 내 제보 핀 + 🔧 수리점 레이어
 - `BearingUtil.kt` — v0.2.4 핀 → 탭 지점 방위각(0~359° 정수) 순수 JVM 계산
 - `assets/repair_shops.tsv` — 내장 오토바이 수리점 60곳 (lat, lon, name, phone, addr, cat, osmid; OSM Overpass 2026-12-31 조회)
 - `CameraStore.kt` · `Prefs.kt`
@@ -207,4 +238,4 @@
 - `app/src/test/java/.../BearingUtilTest.kt` — v0.2.4 지도 방향 선택기 방위각(북·동·남·서·배명사거리→삼전역 287°) 단위 테스트
 
 ## 빌드
-- GitHub Actions `.github/workflows/build-apk.yml` — JDK 17 + Gradle 8.9 + AGP 8.7.2 + Kotlin 2.0.21, `gradle testDebugUnitTest`(방향 판정 + 공유 우선 + 방위각 테스트) → `gradle assembleDebug` → Artifact + Release `v0.2.6`
+- GitHub Actions `.github/workflows/build-apk.yml` — JDK 17 + Gradle 8.9 + AGP 8.7.2 + Kotlin 2.0.21, `gradle testDebugUnitTest`(방향 판정 + 공유 우선 + 방위각 테스트) → `gradle assembleDebug` → Artifact + Release `v0.3.0`
