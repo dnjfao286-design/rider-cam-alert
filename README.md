@@ -1,11 +1,49 @@
-# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.2.4
+# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.2.5
 
-배달 라이더용 **후면·전체 단속카메라 음성 알림 + 날씨·통제 + 상세 타임라인 + 후면카메라 제보 + 실시간 공유(방향별)** 안드로이드 앱
+배달 라이더용 **후면 단속카메라 전용 음성 알림 + 내비처럼 따라오는 실시간 지도 + 통합 설정 화면 + 날씨·통제 + 상세 타임라인 + 후면카메라 제보 + 실시간 공유(방향별)** 안드로이드 앱
 (순수 Kotlin, AndroidX 없음). 플레이스토어 등록 없이 GitHub Actions에서 APK를 만들어 바로 설치합니다.
 
 ## 다운로드 (최신 APK)
 - GitHub Release: `https://github.com/dnjfao286-design/rider-cam-alert/releases/latest/download/rider-cam-alert-debug.apk`
 - Actions 빌드 Artifact: `Build APK` 워크플로 실행 결과의 `rider-cam-alert-debug-apk`
+
+## v0.2.5에서 새로 추가된 것 — 후면 전용 · 내비처럼 따라오는 실시간 지도 · 통합 설정 화면
+
+### 1. 후면 단속카메라 전용 (지도·알림)
+- **지도(`map.html` + `MapActivity.kt`)**: **후면 카메라만** 표시
+  - 활성 공유 카메라 중 `cam_type == "rear"`(34px 방향 화살표 SVG / ↔ 양방향)만 표시(공유 일반 카메라는 숨김)
+  - 내장 카메라는 `rear == 1`인 후면 카메라만 표시하고, 45m 안에 활성 공유 후면 카메라가 있으면 그 내장 마커는 숨김(공유 우선)
+  - 일반(비후면) 내장 카메라(`cameras.tsv`의 `rear == 0`)는 지도로 보내지도, 그리지도 않음
+- **알림(`AlertService.kt` + `Prefs.kt`)**: 후면 전용 — `rearOn` 항상 ON, `generalOn` 항상 OFF(일반 카메라 ON/OFF 스위치 UI 완전 제거). 공유 카메라 우선(45m)·±55° 방향 확인·통화 중 진동·내비 오디오 TTS(v0.2.3/v0.2.4) 그대로 유지
+- 지도 범례도 후면 기준으로 정리(빨강 내장 후면 · 보라 공유 후면 · 노랑 내 제보 · 🔧 수리점)
+- 공유 카메라 추가/수정 확인 시트의 구분도 **후면 단속 고정**(일반 선택 제거)
+- 라이브 Supabase 행 `81d6afc6-34ec-4fc7-a0ea-97555f871513`(배명사거리 · rear · 287°) 무수정
+
+### 2. 내비게이션처럼 따라오는 실시간 지도 (`MapActivity.kt` + `map.html`)
+- **파란 내 위치 점**: 펄스 헤일로 + 정확도 원 + 진행 방향 화살표(콘). GPS bearing(속도 ≥ 1m/s) 또는 이동 방향(3m 이상)이 있을 때만 화살표를 회전해 보여 주고, 정차 중에는 점만 깜빡임
+- **자동 추적 ON이 기본값**: `MapActivity` 가 `onResume()`에서 `LocationManager.requestLocationUpdates`(GPS 1초/2m · NETWORK 2초/2m) 등록 → `onPause()`/`onDestroy()`에서 해제(배터리·라이프사이클 정리) → 1초마다 `window.updateMyLocation(lat, lng, headingDeg, accuracyM)` 호출
+- **지도가 라이더를 따라옴**: `followMe == true`이면 `map.panTo([lat, lng], {animate:true})`, 시작 줌 **17**(교차로가 또렷한 거리 단위)
+- **드래그하면 추적 일시정지**: 사용자가 지도를 직접 끌면(`dragstart`) `followMe = false` → 자유롭게 교차로를 살펴보고 카메라를 추가·수정
+- **◎ 내 위치 추적 FAB (오른쪽 아래)**: 추적 중이면 파란색 강조, 일시정지면 흰색/테두리. 누르면 즉시 현재 GPS 위치로 복귀(줌 17)하고 `followMe = true` 재개
+- **미니멀 플로팅 오버레이**: 상단 뒤로/제목 pill(`← 후면 단속카메라`), 오른쪽 아래 `⚙` 설정 · `＋` 카메라 추가 · `◎` 내 위치 추적 FAB만 남김. 기존 다중 행 툴바·가로 스크롤 버튼·상단 정보줄 제거, 지도는 전체 화면
+- 2단계 위치·방향 선택기(v0.2.4) 유지 — 선택 중에는 자동 추적을 잠시 멈추고 끝나면 원래 상태로 복귀. 핀 팝업 `✏ 수정` / `🗑 삭제` 유지
+- 주행 중 마지막 조회 지점에서 1.5km 이상 이동하면 주변 후면 카메라를 새 위치 기준으로 자동 재조회(10초 쿨다운)
+
+### 3. 통합 설정 화면 하나로 (`SettingsActivity.kt` — 신규, 매니페스트 등록)
+- 홈과 지도의 **`⚙ 설정`** 에서 같은 화면을 열고, 카드 섹션으로 정리:
+  1. **알림 설정 (후면 전용)**: 알림 거리 슬라이더(20~200m, 기본 30m) · 음성 볼륨 슬라이더(0~100%) · `🔊 알림 소리 테스트`
+  2. **지도 & 부가 기능**: `🔧 오토바이 수리점 레이어 표시` ON/OFF · `↻ 공유 카메라 지금 동기화` · `📍 내가 제보한 후면카메라도 알림` ON/OFF
+  3. **후면카메라 제보**: `📍 후면카메라 제보` · 대기/업로드/보상 현황 · `⬆ 지금 일괄 업로드` · `📤 내보내기(JSON)` (v0.2.0 기능 유지)
+  4. **날씨·통제 알림**: `🌤️ 비·눈 · 도로통제 알림` ON/OFF · `🌤️ 날씨·도로통제 보기`
+  5. **시스템 권한 & 상태**: 위치·알림·배터리 예외 상태 표시 · `📍 위치·알림 권한 허용 (항상 허용까지)` · `🔋 배터리 최적화 예외 설정` · `📅 상세 라이더 타임라인 보기` · 내장/공유 카메라 수 · 앱 버전 `v0.2.5`
+- **홈(`MainActivity.kt`)은 깔끔하게**: 상태 카드 + 큰 `▶ 알림 시작`/`⏸ 일시정지` + `🗺 지도 열기` + `⚙ 설정` + 작은 데이터 메모만 남김(흩어진 스위치 벽 제거)
+
+### 4. 버전·검증
+- `app/build.gradle`: `versionCode 7` / `versionName "0.2.5"`, `AndroidManifest.xml`에 `.SettingsActivity` 등록
+- 단위 테스트 `DirectionRuleTest` · `SharedPriorityTest` · `BearingUtilTest` 그대로 통과(방향·45m 억제 로직 무수정) · `map.html` JS 문법 파싱 통과 · 워크플로 YAML 파싱 통과
+
+### 유지된 기존 기능 (v0.2.4)
+- 지도 2단계 위치·방향 선택기(핀 드래그/탭 → 방향 탭/↔ 양방향 → 확인 시트 저장) · 통화 중 진동 보조 · 내비게이션 안내 오디오 속성 + 일시적 오디오 포커스 · 공유 카메라 우선(45m) · 34px 방향 화살표 핀 · 지도 30초 자동 새로고침
 
 ## v0.2.4에서 새로 추가된 것 — 지도에서 찍는 2단계 위치·방향 선택기 · 통화 중에도 들리는 안내
 
@@ -124,22 +162,23 @@
 
 ## 폰 설치 3단계
 1. APK 다운로드 → **출처를 알 수 없는 앱 설치 허용**
-2. 앱 실행 → **📍 위치·알림 권한 허용** (위치 "항상 허용")
-3. **🔋 배터리 제한 해제** → **▶ 알림 시작**
+2. 앱 실행 → **⚙ 설정**에서 **📍 위치·알림 권한 허용**(위치 "항상 허용") · **🔋 배터리 최적화 예외 설정**
+3. 홈에서 **▶ 알림 시작** → **🗺 지도 열기**(자동으로 내 위치를 따라오는 후면 단속카메라 지도)
 
 ## 내장 카메라 데이터
 - 공공데이터포털 전국무인교통단속카메라표준데이터(data.go.kr `15028200`) 33,366대(불법주정차 제외) + 서울경찰청 공식 후면 목록 매칭 127대 = 후면 215대
 - TSV: `위도,경도,종류,제한속도,후면(0/1),이름`
 
 ## 구조
-- `MainActivity.kt` — 설정 홈(거리·볼륨·날씨·타임라인·제보·공유 카메라 안내, 앱 시작 시 공유 동기화)
-- `AlertService.kt` — Foreground Service(GPS + TTS + 타임라인 기록 + 날씨 30분 체크 + 공유 카메라 2분 동기화·방향별 알림 + v0.2.4 일시적 오디오 포커스·통화 중 진동 보조)
+- `MainActivity.kt` — v0.2.5 깔끔한 홈(상태 카드 · 알림 시작/일시정지 · 🗺 지도 열기 · ⚙ 설정)
+- `SettingsActivity.kt` — v0.2.5 통합 설정 화면(알림 거리·볼륨·소리 테스트 / 수리점·공유 동기화·제보 알림 / 제보·업로드·내보내기 / 날씨·통제 / 권한·배터리·타임라인·버전)
+- `AlertService.kt` — Foreground Service(GPS + TTS + 타임라인 기록 + 날씨 30분 체크 + 공유 카메라 2분 동기화·방향별 알림 + v0.2.4 일시적 오디오 포커스·통화 중 진동 보조 + v0.2.5 후면 전용 알림)
 - `AlertEngine.kt` — 알림 판정 + 짧은 멘트 + 제보 카메라 판정 + `DirectionRule`(v0.2.2 방향 판정) + `evaluateShared`(공유 카메라)
 - `SharedCams.kt` — v0.2.2 공유 카메라 모델(`SharedCam`) · `rider-cam-api` 클라이언트 · 로컬 캐시 + 실시간 동기화(`SharedCamStore`)
 - `Weather.kt` — weather-api 클라이언트 · 변화 감시 · 알림 · `WeatherActivity`
 - `Data.kt` — 로컬 SQLite(track_points · stays · camera_reports) · 타임라인/체류 감지 · 제보 큐
 - `TimelineActivity.kt` + `assets/timeline.html` — 타임라인 화면(Leaflet)
-- `MapActivity.kt` + `assets/map.html` — 주변 카메라 + 내 제보 핀 + 🔧 수리점 ON/OFF 레이어 + v0.2.2 공유 카메라 핀 + v0.2.4 지도 2단계 위치·방향 선택기(추가·수정 공용)
+- `MapActivity.kt` + `assets/map.html` — v0.2.5 전체 화면 후면 전용 지도(파란 내 위치 점·헤일로·방향 화살표 · 자동 추적 followMe · 드래그 시 일시정지 · ◎ FAB · ⚙/＋ FAB · 1.5km 이동 시 자동 재조회) + v0.2.4 지도 2단계 위치·방향 선택기 + 공유 후면 핀(45m 내 내장 억제) + 내 제보 핀 + 🔧 수리점 레이어
 - `BearingUtil.kt` — v0.2.4 핀 → 탭 지점 방위각(0~359° 정수) 순수 JVM 계산
 - `assets/repair_shops.tsv` — 내장 오토바이 수리점 60곳 (lat, lon, name, phone, addr, cat, osmid; OSM Overpass 2026-12-31 조회)
 - `CameraStore.kt` · `Prefs.kt`
@@ -148,4 +187,4 @@
 - `app/src/test/java/.../BearingUtilTest.kt` — v0.2.4 지도 방향 선택기 방위각(북·동·남·서·배명사거리→삼전역 287°) 단위 테스트
 
 ## 빌드
-- GitHub Actions `.github/workflows/build-apk.yml` — JDK 17 + Gradle 8.9 + AGP 8.7.2 + Kotlin 2.0.21, `gradle testDebugUnitTest`(방향 판정 + 공유 우선 + 방위각 테스트) → `gradle assembleDebug` → Artifact + Release `v0.2.4`
+- GitHub Actions `.github/workflows/build-apk.yml` — JDK 17 + Gradle 8.9 + AGP 8.7.2 + Kotlin 2.0.21, `gradle testDebugUnitTest`(방향 판정 + 공유 우선 + 방위각 테스트) → `gradle assembleDebug` → Artifact + Release `v0.2.5`
