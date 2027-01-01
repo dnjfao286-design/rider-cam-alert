@@ -65,7 +65,8 @@ html,body{height:100%;margin:0;padding:0;background:#eef0f2;font-family:sans-ser
 .builtin-pop .hint{margin-top:6px;color:#777;font-size:11px;line-height:1.4}
 .pick-panel .phint{margin-top:5px;font-size:11.5px;color:#B0BEC5;line-height:1.4;display:none}
 /* v0.3.0 — 공용 말풍선 (Kakao CustomOverlay 하나를 모든 핀 팝업에 재사용, 핀 위쪽에 뜨는 흰 카드) */
-.rc-pop-wrap{position:relative;padding-bottom:20px}
+.rc-pop-wrap{position:relative;padding-bottom:20px;white-space:normal}
+.rc-pop *{white-space:normal}
 .rc-pop{position:relative;background:#fff;border-radius:12px;box-shadow:0 3px 16px rgba(0,0,0,.35);padding:12px 14px;color:#222;max-width:278px;box-sizing:border-box;font-size:13px;line-height:1.55}
 .rc-pop:after{content:"";position:absolute;left:50%;bottom:-8px;margin-left:-8px;border:8px solid transparent;border-top-color:#fff;border-bottom:0}
 /* v0.2.4 — 지도에서 찍는 2단계 위치·방향 선택기 (핀 드래그/탭 → 방향 탭/양방향 → 저장) */
