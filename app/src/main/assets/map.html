@@ -34,13 +34,52 @@ html,body,#map{height:100%;margin:0;padding:0;background:#eef0f2;font-family:san
 .shared-pop button{flex:1;padding:7px 8px;border-radius:7px;border:none;font-weight:bold;font-size:12px;color:#fff}
 .shared-pop button.ed{background:#1565C0}
 .shared-pop button.del{background:#C62828}
+/* v0.2.4 — 지도에서 찍는 2단계 위치·방향 선택기 (핀 드래그/탭 → 방향 탭/양방향 → 저장) */
+.pick-panel{position:absolute;left:8px;right:8px;top:8px;z-index:2005;background:rgba(24,24,32,.95);color:#fff;border-radius:14px;padding:10px 12px;box-shadow:0 3px 12px rgba(0,0,0,.4);display:none}
+.pick-panel .ptitle{font-size:14px;font-weight:bold;line-height:1.35}
+.pick-panel .pinfo{margin-top:5px;font-size:12.5px;color:#FFE082;line-height:1.4}
+.pick-panel .pinfo.warn{color:#FF8A80;font-weight:bold}
+.pick-panel .pactions{margin-top:9px;display:flex;gap:6px}
+.pick-panel .pactions button{flex:1;padding:11px 4px;border-radius:9px;border:none;font-size:13px;font-weight:bold;color:#fff;background:#546E7A}
+.pick-panel .pactions button.primary{background:#2E7D32}
+.pick-panel .pactions button.primary.dim{opacity:.45}
+.pick-panel .pactions button.both{background:#455A64}
+.pick-panel .pactions button.both.sel{background:#D81B60;box-shadow:0 0 0 3px #FFD54F}
+#pickNudge{position:absolute;left:8px;right:8px;bottom:10px;z-index:2005;display:none;gap:6px}
+#pickNudge button{flex:1;padding:11px 0;border-radius:9px;border:1px solid rgba(255,255,255,.25);background:rgba(24,24,32,.92);color:#fff;font-size:12px;font-weight:bold}
+.pick-pin{background:none;border:none}
+.pick-pin .pp{width:46px;height:46px;border-radius:50%;background:#D81B60;border:3px solid #fff;box-shadow:0 0 0 3px rgba(216,27,96,.4),0 2px 8px rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;color:#fff;font-size:20px;font-weight:bold;line-height:1;box-sizing:border-box}
+.pick-pin .pp.sel{background:#AD1457}
+.pick-pin .arw2{display:block;width:30px;height:30px;transform-origin:50% 50%;filter:drop-shadow(0 0 1px rgba(0,0,0,.8))}
 </style>
 </head>
 <body>
 <div id="map"></div>
 <div id="repairStatus"></div>
-<div id="addBanner">＋ 지도를 탭하면 그 위치에 카메라를 추가해요 (취소: ＋ 버튼 다시 누르기)</div>
-<div class="legend">
+<div id="pick1" class="pick-panel">
+  <div class="ptitle">1단계: 카메라 위치를 탭하거나 핀을 끌어 옮기세요</div>
+  <div class="pinfo" id="pick1Info">위치</div>
+  <div class="pactions">
+    <button type="button" id="pick1Cancel" style="flex:.7">취소</button>
+    <button type="button" class="primary" id="pick1Next">다음: 방향 찍기 →</button>
+  </div>
+</div>
+<div id="pickNudge">
+  <button type="button" onclick="nudgePick(5,0)">↑ 북 5m</button>
+  <button type="button" onclick="nudgePick(-5,0)">↓ 남 5m</button>
+  <button type="button" onclick="nudgePick(0,-5)">← 서 5m</button>
+  <button type="button" onclick="nudgePick(0,5)">→ 동 5m</button>
+</div>
+<div id="pick2" class="pick-panel">
+  <div class="ptitle">2단계: 단속 방향 쪽 지도를 탭하세요 (또는 ↔ 양방향)</div>
+  <div class="pinfo warn" id="pick2Info">방향을 찍거나 ↔ 양방향을 눌러 주세요</div>
+  <div class="pactions">
+    <button type="button" id="pick2Back" style="flex:.95">← 위치 다시</button>
+    <button type="button" class="both" id="pick2Both">↔ 양방향</button>
+    <button type="button" class="primary dim" id="pick2Save">저장하기</button>
+  </div>
+</div>
+<div class="legend" id="legend">
   <div><span class="dot" style="background:#E53935"></span>후면 단속 카메라</div>
   <div><span class="dot" style="background:#1E88E5"></span>일반 단속 (신호·과속·구간 등)</div>
   <div><span class="dot" style="background:#FDD835;border:1px solid #F57F17"></span>내 제보 (후면)</div>
@@ -51,9 +90,11 @@ html,body,#map{height:100%;margin:0;padding:0;background:#eef0f2;font-family:san
 <div id="err">지도(Leaflet/OpenStreetMap)를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-var map, userMarker, layer, reportLayer, repairLayer, sharedLayer, ready = false, pending = null, pendingReports = null, pendingShared = null;
+var map, userMarker, layer, reportLayer, repairLayer, sharedLayer, pickLayer, ready = false, pending = null, pendingReports = null, pendingShared = null;
 var repairEnabled = false, repairLastCenter = null, repairLastAt = 0, userLat = null, userLon = null;
 var sharedCams = [], addMode = false;
+// v0.2.4 — 2단계 위치·방향 선택기 상태
+var picker = { on:false, mode:'add', id:'', lat:0, lng:0, heading:null, both:false, step:1, marker:null, line:null, tapMark:null, tapLat:null, tapLng:null };
 var builtinData = [];
 var SHARED_OVERLAP_M = 45; // v0.2.3 — 공유 카메라와 이 거리 안에 겹치는 내장 마커는 숨김(알림 엔진의 억제 반경과 동일)
 var TYPES = {1:'과속 단속', 2:'신호 단속', 3:'신호+과속 단속', 4:'통행위반 단속', 5:'구간단속', 6:'기타 단속'};
@@ -70,6 +111,7 @@ function init(){
   reportLayer = L.layerGroup().addTo(map);
   repairLayer = L.layerGroup().addTo(map);
   sharedLayer = L.layerGroup().addTo(map);
+  pickLayer = L.layerGroup().addTo(map);
   map.on('moveend', function(){
     if (!repairEnabled || !map) return;
     var c = map.getCenter();
@@ -83,19 +125,29 @@ function init(){
       }
     }
   });
-  // v0.2.2 — ＋ 카메라 추가 모드에서 지도 탭 → 그 위치에 추가 / 길게 누르기(contextmenu) → 그 위치에 추가
+  // v0.2.4 — 지도 탭/길게 누르기: 선택기가 켜져 있으면 1단계=핀 위치 이동, 2단계=단속 방향 찍기
   map.on('click', function(e){
+    if (picker.on) {
+      if (picker.step === 1) {
+        setPickPos(e.latlng.lat, e.latlng.lng);
+      } else if (picker.step === 2) {
+        pickDirectionAt(e.latlng.lat, e.latlng.lng);
+      }
+      return;
+    }
     if (addMode && window.AndroidShared && window.AndroidShared.pickAdd) {
       setAddMode(false);
       window.AndroidShared.pickAdd(e.latlng.lat, e.latlng.lng);
     }
   });
   map.on('contextmenu', function(e){
-    if (window.AndroidShared && window.AndroidShared.pickAdd) {
-      setAddMode(false);
-      if (e.originalEvent && e.originalEvent.preventDefault) e.originalEvent.preventDefault();
-      window.AndroidShared.pickAdd(e.latlng.lat, e.latlng.lng);
+    if (e.originalEvent && e.originalEvent.preventDefault) e.originalEvent.preventDefault();
+    if (!ready || !map) return;
+    if (picker.on) {
+      if (picker.step === 1) setPickPos(e.latlng.lat, e.latlng.lng);
+      return;
     }
+    startPick('add', '', e.latlng.lat, e.latlng.lng, null, false);
   });
   ready = true;
   if (pendingReports) { var pr = pendingReports; pendingReports = null; applyReports(pr); }
@@ -240,6 +292,282 @@ function compassName(deg){
   return names[Math.round(d / 45) % 8];
 }
 
+// ── v0.2.4: 지도에서 찍는 2단계 위치·방향 선택기 (추가·수정 공용) ──
+// 1단계: 큰 미리보기 핀을 드래그하거나 지도를 탭해 위치를 1m 단위로 맞춘다.
+// 2단계: 지도를 탭하면 핀→탭 지점 방위각을 계산해 점선+회전 화살표로 보여 주고, ↔ 양방향 버튼도 고를 수 있다.
+function startPick(mode, id, lat, lng, heading, bothPreset){
+  if (typeof L === 'undefined') return;
+  if (!ready) init();
+  if (!map) return;
+  try { map.closePopup(); } catch (e) {}
+  var la = (lat === null || lat === undefined) ? NaN : Number(lat);
+  var lo = (lng === null || lng === undefined) ? NaN : Number(lng);
+  if (!isFinite(la) || !isFinite(lo)) { var c = map.getCenter(); la = c.lat; lo = c.lng; }
+  picker.on = true;
+  picker.mode = mode || 'add';
+  picker.id = id ? String(id) : '';
+  picker.lat = la;
+  picker.lng = lo;
+  picker.tapLat = null;
+  picker.tapLng = null;
+  picker.both = !!bothPreset;
+  var h = (heading === null || heading === undefined || heading === '') ? NaN : Number(heading);
+  picker.heading = isFinite(h) ? (((Math.round(h) % 360) + 360) % 360) : null;
+  if (picker.both) picker.heading = null;
+  picker.step = 1;
+  clearPickLayers();
+  picker.marker = L.marker([picker.lat, picker.lng], {icon: makePickIcon(), draggable: true, zIndexOffset: 2000});
+  picker.marker.on('drag', function(e){
+    var ll = e.target.getLatLng();
+    picker.lat = ll.lat; picker.lng = ll.lng;
+    updatePickUi();
+  });
+  picker.marker.on('dragend', function(e){
+    var ll = e.target.getLatLng();
+    picker.lat = ll.lat; picker.lng = ll.lng;
+    updatePickUi();
+  });
+  picker.marker.addTo(map);
+  map.panTo([picker.lat, picker.lng]);
+  showPickStep(1);
+  notifyPickState(true);
+}
+
+function startAddPicker(lat, lng){
+  startPick('add', '', lat, lng, null, false);
+}
+
+function startEditPicker(id, lat, lng, heading){
+  var bothPreset = (heading === null || heading === undefined || heading === '');
+  startPick('edit', id, lat, lng, bothPreset ? null : heading, bothPreset);
+}
+
+function makePickIcon(){
+  return L.divIcon({className: 'pick-pin', html: pickPinHtml(), iconSize: [46,46], iconAnchor: [23,23]});
+}
+
+function pickPinHtml(){
+  var step2 = picker.on && picker.step === 2;
+  if (step2 && picker.both) return '<div class="pp sel">↔</div>';
+  if (step2 && picker.heading !== null && picker.heading !== undefined) {
+    return '<div class="pp sel"><svg class="arw2" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" style="transform:rotate(' + picker.heading + 'deg)">'
+      + '<path d="M12 0.9 L22.6 12.4 L15.1 12.4 L15.1 23 L8.9 23 L8.9 12.4 L1.4 12.4 Z" fill="#ffffff" stroke="#000000" stroke-opacity="0.55" stroke-width="1.2" stroke-linejoin="round"/>'
+      + '</svg></div>';
+  }
+  return '<div class="pp">📍</div>';
+}
+
+function refreshPickMarker(){
+  if (!picker.marker) return;
+  // Leaflet 마커의 아이콘 DOM 안쪽만 바꿔 끼운다 — setIcon 으로 아이콘 엘리먼트를 새로 만들면
+  // 드래그 핸들러가 옛 엘리먼트를 가리켜 핀 드래그가 끊길 수 있다.
+  var el = picker.marker.getElement ? picker.marker.getElement() : null;
+  if (el) {
+    el.innerHTML = pickPinHtml();
+  } else {
+    picker.marker.setIcon(makePickIcon());
+  }
+}
+
+function clearPickLayers(){
+  if (picker.line) { try { map.removeLayer(picker.line); } catch (e) {} picker.line = null; }
+  if (picker.tapMark) { try { map.removeLayer(picker.tapMark); } catch (e) {} picker.tapMark = null; }
+  if (picker.marker) { try { map.removeLayer(picker.marker); } catch (e) {} picker.marker = null; }
+}
+
+function showPickStep(step){
+  picker.step = step;
+  var p1 = document.getElementById('pick1');
+  var p2 = document.getElementById('pick2');
+  var nd = document.getElementById('pickNudge');
+  var lg = document.getElementById('legend');
+  if (p1) p1.style.display = (step === 1) ? 'block' : 'none';
+  if (p2) p2.style.display = (step === 2) ? 'block' : 'none';
+  if (nd) nd.style.display = (step === 1) ? 'flex' : 'none';
+  if (lg) lg.style.display = picker.on ? 'none' : 'block';
+  if (picker.marker && picker.marker.dragging) {
+    if (step === 1 && picker.marker.dragging.enable) picker.marker.dragging.enable();
+    if (step === 2 && picker.marker.dragging.disable) picker.marker.dragging.disable();
+  }
+  refreshPickMarker();
+  updatePickUi();
+}
+
+function setPickPos(lat, lng){
+  if (!picker.on || picker.step !== 1) return;
+  picker.lat = lat; picker.lng = lng;
+  if (picker.marker) picker.marker.setLatLng([lat, lng]);
+  updatePickUi();
+}
+
+// 5m 미세 이동 버튼: dn = 북쪽 +m, de = 동쪽 +m
+function nudgePick(dn, de){
+  if (!picker.on || picker.step !== 1) return;
+  var dLat = dn / 111320.0;
+  var dLng = de / (111320.0 * Math.cos(picker.lat * Math.PI / 180.0));
+  setPickPos(picker.lat + dLat, picker.lng + dLng);
+}
+
+// 핀 → 탭 지점까지의 구면 초기 방위각 (0=북, 90=동, 180=남, 270=서) — Kotlin BearingUtil.headingDeg 와 같은 공식
+function bearingDeg(lat1, lng1, lat2, lng2){
+  var p = Math.PI / 180;
+  var f1 = lat1 * p, f2 = lat2 * p, dl = (lng2 - lng1) * p;
+  var y = Math.sin(dl) * Math.cos(f2);
+  var x = Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl);
+  var b = Math.atan2(y, x) / p;
+  return ((Math.round(b) % 360) + 360) % 360;
+}
+
+function destPoint(lat, lng, deg, distM){
+  var R = 6371000, p = Math.PI / 180;
+  var br = deg * p, f1 = lat * p, l1 = lng * p, dr = distM / R;
+  var f2 = Math.asin(Math.sin(f1) * Math.cos(dr) + Math.cos(f1) * Math.sin(dr) * Math.cos(br));
+  var l2 = l1 + Math.atan2(Math.sin(br) * Math.sin(dr) * Math.cos(f1), Math.cos(dr) - Math.sin(f1) * Math.sin(f2));
+  return [f2 / p, l2 / p];
+}
+
+// 2단계: 지도에서 탭한 지점을 단속 방향으로 선택
+function pickDirectionAt(lat, lng){
+  if (!picker.on || picker.step !== 2) return;
+  if (hav(picker.lat, picker.lng, lat, lng) < 1.0) return; // 핀 바로 위 탭은 무시
+  picker.both = false;
+  picker.tapLat = lat; picker.tapLng = lng;
+  picker.heading = bearingDeg(picker.lat, picker.lng, lat, lng);
+  redrawPickLine();
+  refreshPickMarker();
+  updatePickUi();
+}
+
+function redrawPickLine(){
+  if (!map) return;
+  if (picker.line) { try { map.removeLayer(picker.line); } catch (e) {} picker.line = null; }
+  if (picker.tapMark) { try { map.removeLayer(picker.tapMark); } catch (e) {} picker.tapMark = null; }
+  if (picker.both || picker.heading === null || picker.heading === undefined) return;
+  var end = null;
+  if (picker.tapLat !== null && picker.tapLng !== null) {
+    if (hav(picker.lat, picker.lng, picker.tapLat, picker.tapLng) >= 5.0) end = [picker.tapLat, picker.tapLng];
+  }
+  if (!end) end = destPoint(picker.lat, picker.lng, picker.heading, 120);
+  picker.line = L.polyline([[picker.lat, picker.lng], end], {color: '#D81B60', weight: 5, opacity: 0.95, dashArray: '10 8'}).addTo(map);
+  picker.tapMark = L.circleMarker(end, {radius: 7, color: '#D81B60', weight: 3, fillColor: '#FFD54F', fillOpacity: 1}).addTo(map);
+}
+
+function pickHasDirection(){
+  return picker.both || (picker.heading !== null && picker.heading !== undefined);
+}
+
+function updatePickUi(){
+  var i1 = document.getElementById('pick1Info');
+  if (i1) i1.textContent = '📍 위치 ' + picker.lat.toFixed(6) + ', ' + picker.lng.toFixed(6) + ' (드래그·탭·5m 버튼으로 미세 조정)';
+  var i2 = document.getElementById('pick2Info');
+  var bothBtn = document.getElementById('pick2Both');
+  var saveBtn = document.getElementById('pick2Save');
+  if (bothBtn) bothBtn.className = 'both' + (picker.both ? ' sel' : '');
+  if (saveBtn) saveBtn.className = 'primary' + (pickHasDirection() ? '' : ' dim');
+  if (i2) {
+    if (picker.both) {
+      i2.className = 'pinfo';
+      i2.textContent = '↔ 양방향 선택됨 — 저장하기를 누르세요';
+    } else if (picker.heading !== null && picker.heading !== undefined) {
+      i2.className = 'pinfo';
+      i2.textContent = '단속 방향 ' + compassName(picker.heading) + ' ' + picker.heading + '° — 지도를 다시 탭하면 방향이 바뀝니다';
+    } else {
+      i2.className = 'pinfo warn';
+      i2.textContent = '방향을 찍거나 ↔ 양방향을 눌러 주세요';
+    }
+  }
+}
+
+function pickNext(){
+  if (!picker.on) return;
+  // 1단계에서 핀을 옮겼다면, 전에 찍어 둔 탭 지점 방향을 새 핀 위치 기준으로 다시 계산
+  if (picker.tapLat !== null && picker.tapLng !== null && !picker.both) {
+    if (hav(picker.lat, picker.lng, picker.tapLat, picker.tapLng) >= 1.0) {
+      picker.heading = bearingDeg(picker.lat, picker.lng, picker.tapLat, picker.tapLng);
+    }
+  }
+  showPickStep(2);
+  redrawPickLine();
+}
+
+function pickBack(){
+  if (!picker.on) return;
+  // 1단계로 돌아가면 방향선은 치우고, 2단계로 다시 오면 새 핀 위치 기준으로 다시 그린다.
+  if (picker.line) { try { map.removeLayer(picker.line); } catch (e) {} picker.line = null; }
+  if (picker.tapMark) { try { map.removeLayer(picker.tapMark); } catch (e) {} picker.tapMark = null; }
+  showPickStep(1);
+}
+
+function pickBoth(){
+  if (!picker.on) return;
+  if (picker.both) {
+    picker.both = false;
+  } else {
+    picker.both = true;
+    picker.heading = null;
+    picker.tapLat = null; picker.tapLng = null;
+  }
+  redrawPickLine();
+  refreshPickMarker();
+  updatePickUi();
+}
+
+function pickSave(){
+  if (!picker.on) return;
+  if (!pickHasDirection()) {
+    var i2 = document.getElementById('pick2Info');
+    if (i2) { i2.className = 'pinfo warn'; i2.textContent = '⚠ 방향을 찍거나 ↔ 양방향을 눌러 주세요'; }
+    return;
+  }
+  var payload = {
+    mode: picker.mode,
+    id: picker.id || '',
+    lat: picker.lat,
+    lng: picker.lng,
+    heading: picker.both ? null : picker.heading
+  };
+  if (window.AndroidShared && window.AndroidShared.prepareSave) {
+    window.AndroidShared.prepareSave(JSON.stringify(payload));
+  }
+}
+
+function endPicker(){
+  picker.on = false;
+  picker.step = 1;
+  clearPickLayers();
+  var p1 = document.getElementById('pick1');
+  var p2 = document.getElementById('pick2');
+  var nd = document.getElementById('pickNudge');
+  var lg = document.getElementById('legend');
+  if (p1) p1.style.display = 'none';
+  if (p2) p2.style.display = 'none';
+  if (nd) nd.style.display = 'none';
+  if (lg) lg.style.display = 'block';
+  notifyPickState(false);
+}
+
+function cancelPicker(){
+  if (!picker.on) return;
+  endPicker();
+  if (window.AndroidShared && window.AndroidShared.pickCancelled) window.AndroidShared.pickCancelled();
+}
+
+function notifyPickState(active){
+  try {
+    if (window.AndroidShared && window.AndroidShared.pickState) window.AndroidShared.pickState(!!active);
+  } catch (e) {}
+}
+
+function wirePickerButtons(){
+  var b;
+  b = document.getElementById('pick1Cancel'); if (b) b.addEventListener('click', cancelPicker);
+  b = document.getElementById('pick1Next'); if (b) b.addEventListener('click', pickNext);
+  b = document.getElementById('pick2Back'); if (b) b.addEventListener('click', pickBack);
+  b = document.getElementById('pick2Both'); if (b) b.addEventListener('click', pickBoth);
+  b = document.getElementById('pick2Save'); if (b) b.addEventListener('click', pickSave);
+}
+wirePickerButtons();
+
 function setAddMode(on){
   addMode = !!on;
   var b = document.getElementById('addBanner');
@@ -324,6 +652,10 @@ window.setRepairStatus = setRepairStatus;
 window.setRepairShops = setRepairShops;
 window.setSharedCams = setSharedCams;
 window.setAddMode = setAddMode;
+window.startAddPicker = startAddPicker;
+window.startEditPicker = startEditPicker;
+window.endPicker = endPicker;
+window.cancelPicker = cancelPicker;
 window.editShared = editShared;
 window.confirmDeleteShared = confirmDeleteShared;
 init();
