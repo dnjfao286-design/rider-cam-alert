@@ -30,7 +30,7 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Unit tests (direction rule v0.2.2)
+      - name: Unit tests (direction rule v0.2.2 + shared priority v0.2.3)
         run: gradle testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee test.log
 
       - name: Build debug APK
@@ -70,9 +70,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v0.2.2"
-          TITLE="단속카메라 알림 v0.2.2 (실시간 공유 카메라·방향별 알림·지도에서 추가/수정/삭제)"
-          NOTES="v0.2.2 — 송파 등에서 직접 입력하는 실시간 공유 단속카메라(수파베이스 rider_cam_shared + rider-cam-api Edge Function), 방향별 알림(헤딩 55° 이내일 때만, 반대·교차 방향은 조용, 양방향은 모든 방향), 지도에서 길게 누르기/＋카메라 추가/현재 위치에 추가 → 8방위·미세각도·메모 입력, 핀 팝업에서 수정·삭제, 오프라인 로컬 캐시, 방향 판정 단위 테스트 포함"
+          TAG="v0.2.3"
+          TITLE="단속카메라 알림 v0.2.3 (직관적 화살표 핀·공유 카메라 우선·방향 필수 제보·지도 30초 자동 새로고침)"
+          NOTES="v0.2.3 — 공유 카메라 방향 핀을 ▲ 삼각형에서 위쪽(북)을 가리키는 굵은 한 방향 SVG 화살표(34px·회전)로 교체, 같은 지점(45m 내)에 활성 공유 카메라가 있으면 내장 카메라 중복 알림·마커 숨김(배명사거리 287° 잠실 방향 공유 카메라가 양방향 내장 카메라를 대체), 공유 카메라 추가·수정은 방향(0~359°) 필수(양방향 선택 제거, 비어 있으면 저장 차단·안내, 8방위 버튼 + 현재 진행 방향 버튼 + 각도 입력), 지도 화면이 열려 있는 동안 30초마다 공유 카메라 자동 새로고침(onResume 시작 / onPause·onDestroy 정지), 공유 우선 규칙 단위 테스트 SharedPriorityTest 추가"
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/rider-cam-alert-debug.apk -R "$GITHUB_REPOSITORY" --clobber
             gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --title "$TITLE" --notes "$NOTES"
