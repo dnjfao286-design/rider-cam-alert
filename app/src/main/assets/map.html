@@ -21,12 +21,13 @@ html,body,#map{height:100%;margin:0;padding:0;background:#eef0f2;font-family:san
 .repair-pop a.tel{background:#1565C0}
 .repair-pop a.kakao{background:#F9A825}
 .repair-pop a.geo{background:#2E7D32}
-/* v0.2.2 공유 카메라: 방향 있는 핀은 화살표(▲)를 단속 방향으로 회전, 양방향은 ↔ 원형 핀 */
+/* v0.2.2 공유 카메라: 방향 있는 핀은 화살표를 단속 방향으로 회전, 양방향은 ↔ 원형 핀 */
+/* v0.2.3: ▲ 삼각형(삼방향처럼 보임) 대신 위쪽(0°=북)을 향한 굵은 한 방향 SVG 화살표(긴 꼬리+뾰족한 촉)로 교체, 핀 34px */
 .shared-pin{background:none;border:none}
-.shared-pin .pin{width:30px;height:30px;border-radius:50%;background:#7B1FA2;border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;color:#fff;font-size:16px;font-weight:bold;line-height:1}
+.shared-pin .pin{width:34px;height:34px;border-radius:50%;background:#7B1FA2;border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;color:#fff;font-size:19px;font-weight:bold;line-height:1;box-sizing:border-box}
 .shared-pin.normal .pin{background:#00695C}
-.shared-pin .pin.both{font-size:17px}
-.shared-pin .arw{display:block;line-height:1;transform-origin:50% 50%;font-size:16px}
+.shared-pin .pin.both{font-size:19px}
+.shared-pin .arw{display:block;width:24px;height:24px;transform-origin:50% 50%;filter:drop-shadow(0 0 1px rgba(0,0,0,.65))}
 .shared-pop{min-width:190px;max-width:260px;font-size:13px;line-height:1.55}
 .shared-pop b{font-size:14px}
 .shared-pop .btns{margin-top:8px;display:flex;gap:6px}
@@ -43,7 +44,8 @@ html,body,#map{height:100%;margin:0;padding:0;background:#eef0f2;font-family:san
   <div><span class="dot" style="background:#E53935"></span>후면 단속 카메라</div>
   <div><span class="dot" style="background:#1E88E5"></span>일반 단속 (신호·과속·구간 등)</div>
   <div><span class="dot" style="background:#FDD835;border:1px solid #F57F17"></span>내 제보 (후면)</div>
-  <div><span class="dot" style="background:#7B1FA2"></span>공유 후면 · <span class="dot" style="background:#00695C"></span>공유 일반 (▲화살표=단속 방향, ↔=양방향)</div>
+  <div><span class="dot" style="background:#7B1FA2"></span>공유 후면 · <span class="dot" style="background:#00695C"></span>공유 일반 (➤화살표=단속 방향, ↔=양방향)</div>
+  <div style="color:#666">공유 카메라와 같은 위치(45m 내)의 내장 카메라는 공유로 대체</div>
   <div><span class="dot" style="background:#2E7D32"></span>🔧 오토바이 수리점 (토글 ON)</div>
 </div>
 <div id="err">지도(Leaflet/OpenStreetMap)를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.</div>
@@ -52,6 +54,8 @@ html,body,#map{height:100%;margin:0;padding:0;background:#eef0f2;font-family:san
 var map, userMarker, layer, reportLayer, repairLayer, sharedLayer, ready = false, pending = null, pendingReports = null, pendingShared = null;
 var repairEnabled = false, repairLastCenter = null, repairLastAt = 0, userLat = null, userLon = null;
 var sharedCams = [], addMode = false;
+var builtinData = [];
+var SHARED_OVERLAP_M = 45; // v0.2.3 — 공유 카메라와 이 거리 안에 겹치는 내장 마커는 숨김(알림 엔진의 억제 반경과 동일)
 var TYPES = {1:'과속 단속', 2:'신호 단속', 3:'신호+과속 단속', 4:'통행위반 단속', 5:'구간단속', 6:'기타 단속'};
 
 function init(){
@@ -137,12 +141,31 @@ function setData(lat, lon, cams){
 function apply(lat, lon, cams){
   if (typeof L === 'undefined' || !map) return;
   userLat = lat; userLon = lon;
-  layer.clearLayers();
+  builtinData = cams || [];
   if (userMarker) { map.removeLayer(userMarker); }
   userMarker = L.circleMarker([lat, lon], {radius:8, color:'#0D47A1', weight:3, fillColor:'#42A5F5', fillOpacity:1})
       .addTo(map).bindPopup('내 위치');
-  for (var i = 0; i < cams.length; i++) {
-    var c = cams[i];
+  renderBuiltin();
+  map.setView([lat, lon], 14);
+}
+
+// v0.2.3 — 반경 45m 안에 활성 공유 카메라가 있는지
+function nearShared(lat, lng){
+  for (var i = 0; i < sharedCams.length; i++) {
+    var s = sharedCams[i];
+    if (!s || s.act === false) continue;
+    if (hav(lat, lng, s.a, s.o) <= SHARED_OVERLAP_M) return true;
+  }
+  return false;
+}
+
+// v0.2.3 — 내장 카메라 마커 그리기. 같은 지점(45m 내)에 활성 공유 카메라가 있으면 내장 마커는 숨긴다(공유 핀이 우선).
+function renderBuiltin(){
+  if (typeof L === 'undefined' || !map || !layer) return;
+  layer.clearLayers();
+  for (var i = 0; i < builtinData.length; i++) {
+    var c = builtinData[i];
+    if (nearShared(c.a, c.o)) continue;
     var m = L.circleMarker([c.a, c.o], {
       radius: c.r ? 8 : 6,
       color: c.r ? '#B71C1C' : '#0D47A1',
@@ -156,7 +179,6 @@ function apply(lat, lon, cams){
     m.bindPopup(html);
     m.addTo(layer);
   }
-  map.setView([lat, lon], 14);
 }
 
 // ── v0.2.2: 실시간 공유 카메라 (방향별) ──
@@ -198,13 +220,18 @@ function applyShared(){
     if (c.h === null || c.h === undefined) {
       inner = '<div class="pin both">↔</div>';
     } else {
-      inner = '<div class="pin"><span class="arw" style="transform:rotate(' + c.h + 'deg)">▲</span></div>';
+      // v0.2.3 — 위쪽(0°=북)을 향한 한 방향 화살표 SVG. c.h 도만큼 회전(중심 기준).
+      inner = '<div class="pin"><svg class="arw" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" style="transform:rotate(' + c.h + 'deg)">'
+            + '<path d="M12 0.9 L22.6 12.4 L15.1 12.4 L15.1 23 L8.9 23 L8.9 12.4 L1.4 12.4 Z" fill="#ffffff" stroke="#000000" stroke-opacity="0.55" stroke-width="1.2" stroke-linejoin="round"/>'
+            + '</svg></div>';
     }
-    var icon = L.divIcon({className: cls, html: inner, iconSize:[30,30], iconAnchor:[15,15], popupAnchor:[0,-15]});
+    var icon = L.divIcon({className: cls, html: inner, iconSize:[34,34], iconAnchor:[17,17], popupAnchor:[0,-17]});
     var mk = L.marker([c.a, c.o], {icon: icon, zIndexOffset: 500, title: (c.ct === 'rear' ? '공유 후면' : '공유 일반') + (c.m ? ' · ' + c.m : '')});
     mk.bindPopup(sharedPopup(c));
     mk.addTo(sharedLayer);
   }
+  // v0.2.3 — 공유 카메라 위치가 바뀌면 겹치는 내장 마커도 다시 그린다.
+  renderBuiltin();
 }
 
 function compassName(deg){
