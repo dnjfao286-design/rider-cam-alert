@@ -1,11 +1,42 @@
-# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.2.1
+# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.2.2
 
-배달 라이더용 **후면·전체 단속카메라 음성 알림 + 날씨·통제 + 상세 타임라인 + 후면카메라 제보** 안드로이드 앱
+배달 라이더용 **후면·전체 단속카메라 음성 알림 + 날씨·통제 + 상세 타임라인 + 후면카메라 제보 + 실시간 공유(방향별)** 안드로이드 앱
 (순수 Kotlin, AndroidX 없음). 플레이스토어 등록 없이 GitHub Actions에서 APK를 만들어 바로 설치합니다.
 
 ## 다운로드 (최신 APK)
 - GitHub Release: `https://github.com/dnjfao286-design/rider-cam-alert/releases/latest/download/rider-cam-alert-debug.apk`
 - Actions 빌드 Artifact: `Build APK` 워크플로 실행 결과의 `rider-cam-alert-debug-apk`
+
+## v0.2.2에서 새로 추가된 것 — 실시간 공유 단속카메라 + 방향별 알림
+
+### 1. 송파 등에서 직접 입력하는 실시간 공유 카메라 (수파베이스 `team-attack-live`)
+- 전용 테이블 **`rider_cam_shared`** (RLS ON, anon 권한 회수, 기존 정산·날씨·지각비 테이블 무수정) + 전용 Edge Function **`rider-cam-api`** (`https://hmyukcqlynanbbzjtxbf.supabase.co/functions/v1/rider-cam-api`)
+  - 컬럼: `id`(uuid), `lat`, `lng`, `cam_type`(`rear`|`normal`), `heading_deg`(0~359 정수 · null=양방향), `direction_label`, `memo`, `reporter`, `is_active`, `created_at`, `updated_at`
+  - action: `list` / `add` / `update` / `delete` — 서비스롤 키는 Edge Function 환경변수에만 있고 APK에는 어떤 비밀키도 넣지 않음
+- 지도 화면 상단 툴바(가로 스크롤)에 **`＋ 카메라 추가` · `📍 현재 위치에 추가` · `↻ 공유 새로고침`** 버튼 추가
+  - `＋ 카메라 추가`를 누른 뒤 지도를 탭하거나, **지도를 길게 누르기(롱프레스)** → 그 지점에 추가 다이얼로그
+  - `📍 현재 위치에 추가` → 현재 GPS 위치에 추가 다이얼로그
+- 추가/수정 다이얼로그 입력 항목:
+  - **구분**: `후면 단속`(기본) / `일반 단속`
+  - **단속 방향**: `양방향`(모든 방향 알림) 또는 `지정 방향` — **8방위 버튼(북 0°·북동 45°·동 90°·남동 135°·남 180°·남서 225°·서 270°·북서 315°)** + 각도 직접 입력(0~359) + `−15° / +15°` 미세 조정
+  - **방향 메모**(선택, 예: `천호 방향`, `서하남IC 방향`), **위치 메모**(선택, 예: `길동사거리`), **작성자**(선택, 앱에 기억)
+- 지도 표시: 공유 카메라는 내장 카메라(빨강/파랑 원)와 다른 색의 핀
+  - 방향이 있는 카메라는 **화살표(▲)가 단속 방향으로 회전한 핀** (보라=후면, 청록=일반)
+  - 양방향(`heading_deg=null`)은 **↔ 원형 핀**
+- 핀 팝업: 구분 · 방향(각도·8방위) · 위치 메모 · 작성자 · 수정 시각 + **`✏ 수정` / `🗑 삭제`** 버튼
+- 앱 시작·지도 진입·2분 간격(주행 중)·새로고침 시 실시간 동기화, 오프라인일 땐 SharedPreferences 로컬 캐시로 지도 표시·알림 유지
+
+### 2. 방향별 단속 알림 (Foreground GPS + TTS)
+- 방향이 지정된 공유 카메라(`heading_deg != null`): 이동 중(bearing 유효 + speed ≥ 1.5m/s)이고 **라이더 진행 방향과 단속 방향의 각도차가 55° 이내**일 때만 알림
+  - 반대 방향(180° 차, 예: 카메라가 `천호 방향`인데 `서하남IC 방향`으로 주행)이나 교차 방향(90° 차)에서는 울리지 않음
+  - 앞쪽 100° 이내 규칙은 기존과 동일, 거리 이탈 시 재무장 · 같은 카메라 15초 쿨다운 · 20m 안 같은 방향 군집 처리
+- 양방향(`heading_deg == null`) 공유 카메라: 기존 내장 카메라와 같은 규칙(방향 조건 없음, 이동 중 3m/s 이상, 앞쪽 100° 이내)
+- TTS 멘트: 방향 메모가 있으면 포함 — 예) `전방 30미터 천호 방향 후면 단속`
+- 뒤면/일반 스위치는 내장 카메라와 공유 카메라에 함께 적용
+- 순수 Kotlin/JVM 단위 테스트 `app/src/test/java/com/teamattack/ridercam/DirectionRuleTest.kt` — 각도차, 천호 방향 O / 서하남IC 방향 X / 교차 방향 X / 양방향 O, 길동사거리 시나리오, 쿨다운·재무장·토글 검증. 워크플로에서 `gradle testDebugUnitTest` 실행
+
+### 유지된 기존 기능 (v0.2.1)
+- 🔧 수리점 ON/OFF 레이어, 알림 거리 20~200m(기본 30m), 날씨·통제 알림, 상세 타임라인, 후면카메라 제보 MVP, 내장 전국 카메라 33,366대·서울 후면 215대
 
 ## v0.2.1에서 새로 추가된 것 — 지도 🔧 오토바이 수리점 ON/OFF 레이어
 - 지도 화면 상단 **`🔧 수리점 OFF/ON` 토글 버튼**(기본 OFF, SharedPreferences에 상태 저장 → 다음 실행에도 유지)
@@ -51,15 +82,17 @@
 - TSV: `위도,경도,종류,제한속도,후면(0/1),이름`
 
 ## 구조
-- `MainActivity.kt` — 설정 홈(거리·볼륨·날씨·타임라인·제보)
-- `AlertService.kt` — Foreground Service(GPS + TTS + 타임라인 기록 + 날씨 30분 체크)
-- `AlertEngine.kt` — 알림 판정 + 짧은 멘트 + 제보 카메라 판정
+- `MainActivity.kt` — 설정 홈(거리·볼륨·날씨·타임라인·제보·공유 카메라 안내, 앱 시작 시 공유 동기화)
+- `AlertService.kt` — Foreground Service(GPS + TTS + 타임라인 기록 + 날씨 30분 체크 + 공유 카메라 2분 동기화·방향별 알림)
+- `AlertEngine.kt` — 알림 판정 + 짧은 멘트 + 제보 카메라 판정 + `DirectionRule`(v0.2.2 방향 판정) + `evaluateShared`(공유 카메라)
+- `SharedCams.kt` — v0.2.2 공유 카메라 모델(`SharedCam`) · `rider-cam-api` 클라이언트 · 로컬 캐시 + 실시간 동기화(`SharedCamStore`)
 - `Weather.kt` — weather-api 클라이언트 · 변화 감시 · 알림 · `WeatherActivity`
 - `Data.kt` — 로컬 SQLite(track_points · stays · camera_reports) · 타임라인/체류 감지 · 제보 큐
 - `TimelineActivity.kt` + `assets/timeline.html` — 타임라인 화면(Leaflet)
-- `MapActivity.kt` + `assets/map.html` — 주변 카메라 + 내 제보 핀 + 🔧 수리점 ON/OFF 레이어
+- `MapActivity.kt` + `assets/map.html` — 주변 카메라 + 내 제보 핀 + 🔧 수리점 ON/OFF 레이어 + v0.2.2 공유 카메라 핀·추가/수정/삭제 다이얼로그
 - `assets/repair_shops.tsv` — 내장 오토바이 수리점 60곳 (lat, lon, name, phone, addr, cat, osmid; OSM Overpass 2026-12-31 조회)
 - `CameraStore.kt` · `Prefs.kt`
+- `app/src/test/java/.../DirectionRuleTest.kt` — v0.2.2 방향 판정 단위 테스트
 
 ## 빌드
-- GitHub Actions `.github/workflows/build-apk.yml` — JDK 17 + Gradle 8.9 + AGP 8.7.2 + Kotlin 2.0.21, `gradle assembleDebug` → Artifact + Release `v0.2.0`
+- GitHub Actions `.github/workflows/build-apk.yml` — JDK 17 + Gradle 8.9 + AGP 8.7.2 + Kotlin 2.0.21, `gradle testDebugUnitTest`(방향 판정 테스트) → `gradle assembleDebug` → Artifact + Release `v0.2.2`
