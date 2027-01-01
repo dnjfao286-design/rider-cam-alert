@@ -37,6 +37,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
+ * v0.2.6 — 지도에서 내장 후면 카메라를 바로 위치·방향 수정(공유 등록): 내장 카메라 팝업의 [✏ 위치·방향 수정 (공유 등록)]
+ *  - 내장 후면 카메라 팝업 버튼 → 그 카메라 좌표에서 기존 2단계 선택기(mode=add, 공유 후면 등록, 위치 메모=깔끔한 라벨 자동 입력).
+ *  - 저장 후 그 자리(먼 카메라)에 머물도록 endPicker(true) + focusSaved(lat,lng) — 자동 추적은 ◎ FAB 를 누를 때만 재개.
  * v0.2.5 — 내비게이션처럼 따라오는 실시간 후면 단속카메라 지도 (전체 화면 WebView + 미니멀 플로팅 오버레이).
  *  - 후면 전용: 지도에는 후면 내장 카메라(rear == 1, 공유 후면 카메라 45m 내 억제)와 활성 공유 후면 카메라만 표시.
  *  - 지도 열면 자동 추적(followMe) ON · 줌 17: MapActivity 가 LocationManager 로 1초/2m 간격 위치를 받아
@@ -55,6 +58,8 @@ class MapActivity : Activity() {
         private const val REFETCH_MOVE_M = 1500.0
         private const val REFETCH_MIN_INTERVAL_MS = 10_000L
         private const val REQ_LOC = 201
+        /** v0.2.6 — 이보다 먼 곳(또는 내장 카메라 수정)을 저장하면 자동 추적을 재개하지 않고 그 자리에 머문다(◎ FAB 로 복귀). */
+        private const val KEEP_FOLLOW_PAUSED_AFTER_SAVE_M = 100.0
     }
 
     private lateinit var web: WebView
@@ -501,7 +506,7 @@ class MapActivity : Activity() {
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
             c.setRequestProperty("Accept", "application/json")
-            c.setRequestProperty("User-Agent", "rider-cam-alert/0.2.5 (Android; repair-shop layer)")
+            c.setRequestProperty("User-Agent", "rider-cam-alert/0.2.6 (Android; repair-shop layer)")
             val body = "data=" + URLEncoder.encode(query, "UTF-8")
             c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = c.responseCode
@@ -797,12 +802,15 @@ class MapActivity : Activity() {
                         val h = o.optInt("heading", -1)
                         if (h in 0..359) h else null
                     }
+                    // v0.2.6 — 내장 카메라 수정(공유 등록)이면 위치 메모 기본값(깔끔한 라벨)과 대체 안내를 넘긴다
+                    val presetMemo = if (o.isNull("memo")) "" else o.optString("memo", "").trim()
+                    val fromBuiltin = o.optString("src", "shared") == "builtin"
                     val existing = if (mode == "edit") SharedCamStore.cams.firstOrNull { it.id == id } else null
                     if (mode == "edit" && existing == null) {
                         Toast.makeText(this@MapActivity, "카메라 정보를 찾을 수 없어요. 새로고침 후 다시 시도해 주세요", Toast.LENGTH_SHORT).show()
                         return@runOnUiThread
                     }
-                    showSaveConfirmDialog(existing, lat, lng, heading)
+                    showSaveConfirmDialog(existing, lat, lng, heading, presetMemo, fromBuiltin)
                 } catch (_: Exception) {
                     Toast.makeText(this@MapActivity, "저장 정보를 읽지 못했어요. 다시 시도해 주세요", Toast.LENGTH_SHORT).show()
                 }
@@ -840,9 +848,14 @@ class MapActivity : Activity() {
     /**
      * v0.2.4 — 3단계: 지도에서 고른 위치·방향을 짧게 확인하고 저장하는 시트.
      * v0.2.5 — 후면 전용: 구분은 항상 "후면 단속"으로 고정(일반 선택 제거).
+     * v0.2.6 — 내장 카메라 수정(fromBuiltin)이면 위치 메모를 그 카메라의 깔끔한 라벨로 미리 채우고
+     *   "저장하면 기존 빨간 점이 이 위치·방향으로 대체됩니다 (45m 내)" 안내를 작게 보여 준다.
      *  방향/위치 메모(수정 시 기존 값) · 작성자(앱에 기억) → [저장].
      */
-    private fun showSaveConfirmDialog(existing: SharedCam?, lat: Double, lng: Double, heading: Int?) {
+    private fun showSaveConfirmDialog(
+        existing: SharedCam?, lat: Double, lng: Double, heading: Int?,
+        presetMemo: String = "", fromBuiltin: Boolean = false
+    ) {
         val isEdit = existing != null
         val scroll = ScrollView(this)
         val box = LinearLayout(this)
@@ -858,6 +871,15 @@ class MapActivity : Activity() {
         summary.setTextColor(Color.parseColor("#6A1B9A"))
         summary.setPadding(0, 0, 0, dp(4))
         box.addView(summary)
+
+        if (fromBuiltin) {
+            val hint = TextView(this)
+            hint.text = "저장하면 기존 빨간 점이 이 위치·방향으로 대체됩니다 (45m 내)"
+            hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            hint.setTextColor(Color.parseColor("#888888"))
+            hint.setPadding(0, dp(1), 0, 0)
+            box.addView(hint)
+        }
 
         fun section(text: String) {
             val t = TextView(this)
@@ -883,12 +905,18 @@ class MapActivity : Activity() {
         section("방향 메모 (선택) — 예: 잠실 방향, 천호 방향")
         val dirMemo = mkEdit("예: 잠실 방향", existing?.directionLabel ?: "")
         section("위치 메모 (선택) — 예: 배명사거리")
-        val locMemo = mkEdit("예: 배명사거리", existing?.memo ?: "")
+        val locMemo = mkEdit("예: 배명사거리", existing?.memo ?: presetMemo)
         section("작성자 (선택, 앱에 기억)")
         val reporter = mkEdit("예: 정승우", existing?.reporter?.takeIf { it.isNotBlank() } ?: Prefs.sharedReporter(this))
 
         val builder = AlertDialog.Builder(this)
-            .setTitle(if (isEdit) "✏ 수정 저장" else "＋ 추가 저장")
+            .setTitle(
+                when {
+                    isEdit -> "✏ 수정 저장"
+                    fromBuiltin -> "✏ 내장 카메라 수정 저장 (공유 등록)"
+                    else -> "＋ 추가 저장"
+                }
+            )
             .setView(scroll)
             .setNegativeButton("취소", null)
             .setPositiveButton("저장", null)
@@ -900,7 +928,7 @@ class MapActivity : Activity() {
                 val rp = reporter.text.toString().trim()
                 if (rp.isNotBlank()) Prefs.setSharedReporter(this, rp)
                 dlg.dismiss()
-                saveShared(existing, lat, lng, "rear", heading, dl, memo, rp)
+                saveShared(existing, lat, lng, "rear", heading, dl, memo, rp, fromBuiltin)
             }
         }
         dlg.show()
@@ -908,10 +936,20 @@ class MapActivity : Activity() {
 
     private fun saveShared(
         existing: SharedCam?, lat: Double, lng: Double, camType: String,
-        headingDeg: Int?, directionLabel: String, memo: String, reporter: String
+        headingDeg: Int?, directionLabel: String, memo: String, reporter: String,
+        fromBuiltin: Boolean = false
     ) {
         val app = applicationContext
-        val msg = if (existing == null) "공유 카메라에 추가했어요 · 지금 모두에게 반영돼요" else "공유 카메라를 수정했어요 · 지금 모두에게 반영돼요"
+        // v0.2.6 — 내장 카메라 수정이거나 현재 내 위치에서 100m 넘게 떨어진 곳이면
+        // 저장 후에도 자동 추적을 켜지 않고 수정한 카메라 자리에 머문다(◎ FAB 를 누르면 내 위치로 복귀).
+        val here = currentLocation()
+        val far = here == null || Geo.distance(here.first, here.second, lat, lng) > KEEP_FOLLOW_PAUSED_AFTER_SAVE_M
+        val keepPaused = fromBuiltin || far
+        val msg = when {
+            existing == null && fromBuiltin -> "공유 후면 카메라로 등록했어요 · 기존 빨간 점이 대체돼요"
+            existing == null -> "공유 카메라에 추가했어요 · 지금 모두에게 반영돼요"
+            else -> "공유 카메라를 수정했어요 · 지금 모두에게 반영돼요"
+        }
         Thread {
             val res = if (existing == null) {
                 SharedCamApi.add(lat, lng, camType, headingDeg, directionLabel, memo, reporter)
@@ -923,7 +961,13 @@ class MapActivity : Activity() {
                 if (isFinishing) return@runOnUiThread
                 if (res.ok) {
                     // v0.2.4 — 저장 성공: 지도 선택기(1·2단계)를 닫고 공유 핀·내장 마커 억제를 바로 갱신
-                    web.evaluateJavascript("window.endPicker()", null)
+                    // v0.2.6 — 먼 곳·내장 카메라 수정이면 추적을 끈 채 그 카메라 근처에 머문다
+                    if (keepPaused) {
+                        web.evaluateJavascript("window.endPicker(true)", null)
+                        web.evaluateJavascript("window.focusSaved(${fmt6(lat)},${fmt6(lng)})", null)
+                    } else {
+                        web.evaluateJavascript("window.endPicker()", null)
+                    }
                     pickerActive = false
                     pushSharedToMap()
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()

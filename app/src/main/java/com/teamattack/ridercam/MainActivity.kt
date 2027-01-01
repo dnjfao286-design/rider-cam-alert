@@ -104,7 +104,7 @@ class MainActivity : Activity() {
         root.setBackgroundColor(Color.parseColor("#F2F4F7"))
 
         root.addView(label("📷 단속카메라 알림", 26f, true))
-        val sub = label("후면 단속카메라 전용 · v0.2.5", 13f, false, Color.parseColor("#666666"))
+        val sub = label("후면 단속카메라 전용 · v0.2.6", 13f, false, Color.parseColor("#666666"))
         val lpSub = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         lpSub.topMargin = dp(2)
         root.addView(sub, lpSub)

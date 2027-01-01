@@ -422,7 +422,7 @@ class SettingsActivity : Activity(), TextToSpeech.OnInitListener {
             }
             "앱 버전 v$name (versionCode $code)"
         } catch (_: Exception) {
-            "앱 버전 v0.2.5 (versionCode 7)"
+            "앱 버전 v0.2.6 (versionCode 8)"
         }
     }
 
