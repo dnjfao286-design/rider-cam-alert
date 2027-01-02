@@ -63,6 +63,24 @@ jobs:
         shell: bash
         run: gradle testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee test.log
 
+      - name: Summarize unit tests (count + failures)
+        if: success()
+        shell: bash
+        run: |
+          python3 - <<'EOF'
+          import glob, xml.etree.ElementTree as ET
+          files = sorted(glob.glob('app/build/test-results/testDebugUnitTest/*.xml'))
+          total = fail = err = skip = 0
+          for f in files:
+              r = ET.parse(f).getroot()
+              t = int(r.attrib.get('tests', 0)); x = int(r.attrib.get('failures', 0)); e = int(r.attrib.get('errors', 0)); s = int(r.attrib.get('skipped', 0))
+              total += t; fail += x; err += e; skip += s
+              print(r.attrib.get('name', f), 'tests=' + str(t), 'failures=' + str(x), 'errors=' + str(e), 'skipped=' + str(s))
+          print('TOTAL tests=' + str(total) + ' failures=' + str(fail) + ' errors=' + str(err) + ' skipped=' + str(skip))
+          if total == 0 or fail or err:
+              raise SystemExit(1)
+          EOF
+
       - name: Build debug APK (signed with fixed keystore)
         shell: bash
         run: gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
