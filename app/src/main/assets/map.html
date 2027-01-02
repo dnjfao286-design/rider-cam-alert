@@ -133,6 +133,8 @@ html[data-z="far"] .shared-pin .cam-ico{display:none}
 /* 단계 2 방향선 끝 표시 (Leaflet circleMarker → CustomOverlay) */
 .pick-tap{width:18px;height:18px;display:flex;align-items:center;justify-content:center;pointer-events:none}
 .pick-tap .tapdot{width:16px;height:16px;border-radius:50%;background:#FFD54F;border:3px solid #D81B60;box-sizing:border-box}
+/* v0.3.3 — 수정 모드 100m 제한: 기준점 주변 점선 원 + 클램프 시 잠깐 뜨는 토스트 */
+#pickToast{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);z-index:2010;background:rgba(24,24,32,.95);color:#FFE082;padding:9px 14px;border-radius:18px;font-size:12.5px;font-weight:bold;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.35);display:none;pointer-events:none}
 </style>
 </head>
 <body>
@@ -162,6 +164,7 @@ html[data-z="far"] .shared-pin .cam-ico{display:none}
   <button type="button" onclick="nudgePick(0,-5)">← 서 5m</button>
   <button type="button" onclick="nudgePick(0,5)">→ 동 5m</button>
 </div>
+<div id="pickToast"></div>
 <div id="pick2" class="pick-panel">
   <div class="ptitle" id="pick2Title">2단계: 단속 방향 쪽 지도를 탭하세요 (또는 ↔ 양방향)</div>
   <div class="pinfo warn" id="pick2Info">방향을 찍거나 ↔ 양방향을 눌러 주세요</div>
@@ -180,7 +183,7 @@ html[data-z="far"] .shared-pin .cam-ico{display:none}
     <div class="lrow"><span class="lg-ico" style="color:#7B1FA2;border-color:#7B1FA2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3.3"/></svg></span>공유 후면 (눌러서 방향선 확인)</div>
     <div class="lrow"><span class="lg-ico" style="color:#F57F17;border-color:#F57F17"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3.3"/></svg></span>내 제보 (후면)</div>
     <div class="lrow"><span class="dot" style="background:#2E7D32"></span>🔧 오토바이 수리점 (설정에서 ON)</div>
-    <div class="lrow" style="color:#666;white-space:normal">후면 전용 · 같은 위치(45m 내) 내장은 공유로 대체 · 줌아웃 시 점으로 표시</div>
+    <div class="lrow" style="color:#666;white-space:normal">후면 전용 · 수정한 내장은 거리 무관 대체 · 45m 내 내장은 공유 우선 · 줌아웃 시 점으로 표시</div>
   </div>
 </div>
 <div id="err">카카오맵을 불러오지 못했어요 · 인터넷 연결을 확인해 주세요</div>
@@ -210,10 +213,13 @@ var legendOpen = false;
 // v0.3.0 — 길게 누르기(롱프레스)로 새 카메라 추가: 직후에 따라오는 지도 click 한 번은 무시한다
 var suppressClickUntil = 0;
 // v0.2.4 — 2단계 위치·방향 선택기 상태
-var picker = { on:false, mode:'add', id:'', lat:0, lng:0, heading:null, both:false, step:1, marker:null, line:null, tapMark:null, tapLat:null, tapLng:null, memoPreset:'', source:'shared', builtin:null };
+var picker = { on:false, mode:'add', id:'', lat:0, lng:0, heading:null, both:false, step:1, marker:null, line:null, tapMark:null, tapLat:null, tapLng:null, memoPreset:'', source:'shared', builtin:null, hasAnchor:false, anchorLat:null, anchorLng:null, anchorCircle:null };
 var PICK_DEFAULT_TITLE1 = '1단계: 카메라 위치를 탭하거나 핀을 끌어 옮기세요';
 var PICK_DEFAULT_TITLE2 = '2단계: 단속 방향 쪽 지도를 탭하세요 (또는 ↔ 양방향)';
-var PICK_HINT_BUILTIN = '저장하면 기존 빨간 점이 이 위치·방향으로 대체됩니다 (45m 내)';
+var PICK_HINT_BUILTIN = '저장하면 기존 빨간 점이 이 위치·방향으로 대체됩니다 (거리 무관 · 삭제하면 빨간 점 복귀)';
+// v0.3.3 — 수정 위치는 기준점(원래 위치)에서 최대 100m까지만 이동할 수 있다(Kotlin EditLimit.MAX_MOVE_M 와 동일)
+var PICK_MAX_MOVE_M = 100;
+var pickToastTimer = null;
 var builtinData = [];
 var SHARED_OVERLAP_M = 45; // v0.2.3 — 공유 카메라와 이 거리 안에 겹치는 내장 마커는 숨김(알림 엔진의 억제 반경과 동일)
 var MAP_LEVEL_STREET = 3;   // v0.3.0 — 카카오 레벨 3(교차로가 또렷한 거리 단위) = Leaflet 줌 17
@@ -967,8 +973,20 @@ function isRearShared(s){
   return !!s && s.act !== false && s.ct === 'rear';
 }
 
-// v0.2.3 — 반경 45m 안에 활성 공유 '후면' 카메라가 있는지
-function nearShared(lat, lng){
+// v0.3.3 — 이 공유 카메라가 "이 내장 카메라를 대신한다"(replaces_builtin_key)고 지정했으면 거리 무관하게 대체
+function sharedReplacesKey(key){
+  if (!key) return false;
+  for (var i = 0; i < sharedCams.length; i++) {
+    var s = sharedCams[i];
+    if (!isRearShared(s)) continue;
+    if (s.rk && String(s.rk) === String(key)) return true;
+  }
+  return false;
+}
+
+// v0.2.3 — 반경 45m 안에 활성 공유 '후면' 카메라가 있는지 (v0.3.3: 키로 지정된 대체도 함께)
+function nearShared(lat, lng, key){
+  if (key && sharedReplacesKey(key)) return true;
   for (var i = 0; i < sharedCams.length; i++) {
     var s = sharedCams[i];
     if (!isRearShared(s)) continue;
@@ -993,7 +1011,7 @@ function renderBuiltin(){
   for (var i = 0; i < builtinData.length; i++) {
     var c = builtinData[i];
     if (!c.r) continue; // v0.2.5 — 후면 전용
-    if (nearShared(c.a, c.o)) continue;
+    if (nearShared(c.a, c.o, c.k)) continue;
     var node = document.createElement('div');
     node.className = 'builtin-pin rc-ov';
     node.title = c.n || '후면 단속 카메라';
@@ -1011,7 +1029,7 @@ function renderBuiltin(){
   // 열려 있던 내장 카메라 팝업이 공유 카메라에 의해 숨겨졌으면 닫는다
   if (popupMeta && popupMeta.kind === 'builtin') {
     var bc = builtinData[popupMeta.idx];
-    if (!bc || !bc.r || nearShared(bc.a, bc.o)) closePopup();
+    if (!bc || !bc.r || nearShared(bc.a, bc.o, bc.k)) closePopup();
   }
 }
 
@@ -1118,12 +1136,58 @@ function makePickImage(kind, heading){
   return new kakao.maps.MarkerImage(svgDataUrl(pickSvg(kind, heading)), new kakao.maps.Size(46, 46), { offset: new kakao.maps.Point(23, 23) });
 }
 
-function startPick(mode, id, lat, lng, heading, bothPreset){
+// v0.3.3 — 100m 클램프 토스트(잠깐 뜨는 안내) + 기준점에서의 거리
+function pickDistFromAnchor(lat, lng){
+  if (!picker.hasAnchor) return 0;
+  return hav(picker.anchorLat, picker.anchorLng, lat, lng);
+}
+function pickToast(msg){
+  var t = document.getElementById('pickToast');
+  if (!t) return;
+  t.textContent = msg;
+  t.style.display = 'block';
+  clearTimeout(pickToastTimer);
+  pickToastTimer = setTimeout(function(){ t.style.display = 'none'; }, 2000);
+}
+
+// v0.3.3 — 수정(edit) 모드에서만: 기준점에서 100m를 넘으면 같은 방위각으로 100m 지점까지 당긴다.
+// (새 카메라 추가 ＋ 는 hasAnchor=false → 제한 없음)
+function clampToAnchor(lat, lng, silent){
+  if (!picker.hasAnchor) return [lat, lng];
+  var d = hav(picker.anchorLat, picker.anchorLng, lat, lng);
+  if (d <= PICK_MAX_MOVE_M) return [lat, lng];
+  var brg = bearingDeg(picker.anchorLat, picker.anchorLng, lat, lng);
+  var p = destPoint(picker.anchorLat, picker.anchorLng, brg, PICK_MAX_MOVE_M);
+  if (!silent) pickToast('원래 위치에서 최대 100m까지만 이동할 수 있어요');
+  return p;
+}
+
+function clearAnchorCircle(){
+  if (picker.anchorCircle) { try { picker.anchorCircle.setMap(null); } catch (e) {} picker.anchorCircle = null; }
+}
+
+// v0.3.3 — 수정 모드: 기준점(원래 위치) 주변 반경 100m 점선 원
+function drawAnchorCircle(){
+  clearAnchorCircle();
+  if (!picker.on || !picker.hasAnchor || !ready || !map) return;
+  try {
+    picker.anchorCircle = new kakao.maps.Circle({
+      map: map, center: LL(picker.anchorLat, picker.anchorLng), radius: PICK_MAX_MOVE_M,
+      strokeWeight: 2, strokeColor: '#D81B60', strokeOpacity: 0.9, strokeStyle: 'dash',
+      fillColor: '#D81B60', fillOpacity: 0.05, zIndex: 1200
+    });
+  } catch (e) { picker.anchorCircle = null; }
+}
+
+function startPick(mode, id, lat, lng, heading, bothPreset, anchorLat, anchorLng){
   if (!ready || !map) { init(); return; }
   closePopup();
   var la = (lat === null || lat === undefined) ? NaN : Number(lat);
   var lo = (lng === null || lng === undefined) ? NaN : Number(lng);
   if (!isFinite(la) || !isFinite(lo)) { var c = map.getCenter(); la = c.getLat(); lo = c.getLng(); }
+  // v0.3.3 — 기준 위치(anchor): 수정(edit) 모드에서는 넘겨받은 원래 위치, 추가(add)는 null(제한 없음)
+  var hasA = (anchorLat !== null && anchorLat !== undefined && anchorLng !== null && anchorLng !== undefined &&
+              isFinite(Number(anchorLat)) && isFinite(Number(anchorLng)));
   // v0.2.5 — 선택 중에는 자동 추적을 잠시 멈춰 지도가 손가락과 싸우지 않게 한다(끝나면 원래대로 복귀)
   followBeforePick = followMe;
   followMe = false;
@@ -1131,6 +1195,9 @@ function startPick(mode, id, lat, lng, heading, bothPreset){
   picker.on = true;
   picker.mode = mode || 'add';
   picker.id = id ? String(id) : '';
+  picker.hasAnchor = hasA;
+  picker.anchorLat = hasA ? Number(anchorLat) : null;
+  picker.anchorLng = hasA ? Number(anchorLng) : null;
   picker.lat = la;
   picker.lng = lo;
   picker.tapLat = null;
@@ -1143,7 +1210,13 @@ function startPick(mode, id, lat, lng, heading, bothPreset){
   picker.heading = isFinite(h) ? (((Math.round(h) % 360) + 360) % 360) : null;
   if (picker.both) picker.heading = null;
   picker.step = 1;
+  // 시작 위치 자체가 100m 밖이면(예전에 아주 멀리 옮겨 둔 카메라) 100m 지점으로 당겨 시작
+  if (picker.hasAnchor) {
+    var c0 = clampToAnchor(picker.lat, picker.lng, true);
+    picker.lat = c0[0]; picker.lng = c0[1];
+  }
   clearPickLayers();
+  drawAnchorCircle();
   // 1단계 핀: Kakao 드래그 가능 마커 (지도 드래그와 충돌하지 않고 손가락으로 끌어 옮길 수 있다)
   picker.marker = new kakao.maps.Marker({
     map: map, position: LL(picker.lat, picker.lng), draggable: true, zIndex: 2000, image: makePickImage('pin', 0)
@@ -1158,18 +1231,29 @@ function startPick(mode, id, lat, lng, heading, bothPreset){
 function onPickMarkerMoved(){
   if (!picker.marker) return;
   var ll = picker.marker.getPosition();
-  picker.lat = ll.getLat();
-  picker.lng = ll.getLng();
+  var la = ll.getLat(), lo = ll.getLng();
+  // v0.3.3 — 끌어서 기준점에서 100m를 넘기면 100m 지점으로 되돌림(핀도 같이 당김)
+  if (picker.hasAnchor && hav(picker.anchorLat, picker.anchorLng, la, lo) > PICK_MAX_MOVE_M) {
+    var c = clampToAnchor(la, lo, false);
+    la = c[0]; lo = c[1];
+    try { picker.marker.setPosition(LL(la, lo)); } catch (e) {}
+  }
+  picker.lat = la;
+  picker.lng = lo;
   updatePickUi();
 }
 
 function startAddPicker(lat, lng){
+  // v0.3.3 — 새 카메라 추가에는 이동 제한 없음(anchor 없음)
   startPick('add', '', lat, lng, null, false);
 }
 
-function startEditPicker(id, lat, lng, heading){
+function startEditPicker(id, lat, lng, heading, anchorLat, anchorLng){
   var bothPreset = (heading === null || heading === undefined || heading === '');
-  startPick('edit', id, lat, lng, bothPreset ? null : heading, bothPreset);
+  // v0.3.3 — anchorLat/anchorLng: 기준(원래) 위치. 없으면(구버전 호출) 현재 위치를 기준으로
+  var aLat = (anchorLat === null || anchorLat === undefined) ? lat : anchorLat;
+  var aLng = (anchorLng === null || anchorLng === undefined) ? lng : anchorLng;
+  startPick('edit', id, lat, lng, bothPreset ? null : heading, bothPreset, aLat, aLng);
 }
 
 // v0.2.6 — 내장 후면 카메라 이름에서 위치 메모용 깔끔한 라벨만 뽑는다.
@@ -1189,9 +1273,10 @@ function startEditBuiltinPicker(idx){
   var c = builtinData[idx];
   if (!c) return;
   var label = cleanBuiltinLabel(c.n);
-  startPick('add', '', c.a, c.o, null, false);
+  // v0.3.3 — 기준점(anchor) = 그 내장 카메라의 원래 좌표(100m 점선 원 + 이동 제한)
+  startPick('add', '', c.a, c.o, null, false, c.a, c.o);
   picker.source = 'builtin';
-  picker.builtin = { a: c.a, o: c.o, n: c.n || '', label: label };
+  picker.builtin = { a: c.a, o: c.o, n: c.n || '', label: label, k: c.k || '' };
   picker.memoPreset = label;
   // v0.2.6 — 줌이 멀면(레벨 > 3) 그 카메라를 레벨 3으로 비춰 미세 조정하기 쉽게 한다
   if (map && map.getLevel() > MAP_LEVEL_STREET) { map.setLevel(MAP_LEVEL_STREET); map.setCenter(LL(c.a, c.o)); }
@@ -1209,7 +1294,7 @@ function updatePickTitles(){
   var t2 = document.getElementById('pick2Title');
   var h1 = document.getElementById('pick1Hint');
   var h2 = document.getElementById('pick2Hint');
-  if (t1) t1.textContent = builtin ? '1단계: 기존 빨간 점(내장 카메라) 위치 — 핀을 끌거나 지도를 탭해 옮기세요' : PICK_DEFAULT_TITLE1;
+  if (t1) t1.textContent = builtin ? '1단계: 기존 빨간 점(내장 카메라) 위치 — 핀을 끌거나 지도를 탭해 옮기세요 (최대 100m)' : (PICK_DEFAULT_TITLE1 + (picker.hasAnchor ? ' · 원래 위치에서 최대 100m' : ''));
   if (t2) t2.textContent = PICK_DEFAULT_TITLE2;
   if (h1) { h1.textContent = builtin ? PICK_HINT_BUILTIN : ''; h1.style.display = builtin ? 'block' : 'none'; }
   if (h2) { h2.textContent = builtin ? PICK_HINT_BUILTIN : ''; h2.style.display = builtin ? 'block' : 'none'; }
@@ -1232,6 +1317,7 @@ function clearPickLayers(){
   if (picker.line) { try { picker.line.setMap(null); } catch (e) {} picker.line = null; }
   if (picker.tapMark) { try { picker.tapMark.setMap(null); } catch (e) {} picker.tapMark = null; }
   if (picker.marker) { try { picker.marker.setMap(null); } catch (e) {} picker.marker = null; }
+  clearAnchorCircle(); // v0.3.3 — 100m 점선 원도 함께 치운다
 }
 
 function setOverlayForPick(hidden){
@@ -1261,8 +1347,10 @@ function showPickStep(step){
 
 function setPickPos(lat, lng){
   if (!picker.on || picker.step !== 1) return;
-  picker.lat = lat; picker.lng = lng;
-  if (picker.marker) picker.marker.setPosition(LL(lat, lng));
+  // v0.3.3 — 탭·5m 버튼 이동도 기준점에서 100m를 넘으면 100m 지점으로 당긴다(넘을 때만 토스트)
+  var c = clampToAnchor(lat, lng, false);
+  picker.lat = c[0]; picker.lng = c[1];
+  if (picker.marker) picker.marker.setPosition(LL(picker.lat, picker.lng));
   updatePickUi();
 }
 
@@ -1332,7 +1420,14 @@ function pickHasDirection(){
 
 function updatePickUi(){
   var i1 = document.getElementById('pick1Info');
-  if (i1) i1.textContent = '📍 위치 ' + picker.lat.toFixed(6) + ', ' + picker.lng.toFixed(6) + ' (드래그·탭·5m 버튼으로 미세 조정)';
+  if (i1) {
+    var t1 = '📍 위치 ' + picker.lat.toFixed(6) + ', ' + picker.lng.toFixed(6) + ' (드래그·탭·5m 버튼으로 미세 조정)';
+    if (picker.hasAnchor) {
+      var ad = pickDistFromAnchor(picker.lat, picker.lng);
+      t1 += ' · 📏 원래 위치에서 ' + (ad >= PICK_MAX_MOVE_M ? '100' : ad.toFixed(0)) + 'm (최대 100m)';
+    }
+    i1.textContent = t1;
+  }
   var i2 = document.getElementById('pick2Info');
   var bothBtn = document.getElementById('pick2Both');
   var saveBtn = document.getElementById('pick2Save');
@@ -1354,6 +1449,11 @@ function updatePickUi(){
 
 function pickNext(){
   if (!picker.on) return;
+  // v0.3.3 — 2단계로 넘어가기 전에 100m 제한 한 번 더 확인(클램프를 지나도 안전하게)
+  if (picker.hasAnchor && pickDistFromAnchor(picker.lat, picker.lng) > PICK_MAX_MOVE_M + 0.05) {
+    pickToast('원래 위치에서 최대 100m까지만 이동할 수 있어요');
+    return;
+  }
   // 1단계에서 핀을 옮겼다면, 전에 찍어 둔 탭 지점 방향을 새 핀 위치 기준으로 다시 계산
   if (picker.tapLat !== null && picker.tapLng !== null && !picker.both) {
     if (hav(picker.lat, picker.lng, picker.tapLat, picker.tapLng) >= 1.0) {
@@ -1388,6 +1488,11 @@ function pickBoth(){
 
 function pickSave(){
   if (!picker.on) return;
+  // v0.3.3 — 저장 직전 100m 제한 재확인
+  if (picker.hasAnchor && pickDistFromAnchor(picker.lat, picker.lng) > PICK_MAX_MOVE_M + 0.05) {
+    pickToast('원래 위치에서 최대 100m까지만 이동할 수 있어요');
+    return;
+  }
   if (!pickHasDirection()) {
     var i2 = document.getElementById('pick2Info');
     if (i2) { i2.className = 'pinfo warn'; i2.textContent = '⚠ 방향을 찍거나 ↔ 양방향을 눌러 주세요'; }
@@ -1400,7 +1505,9 @@ function pickSave(){
     lng: picker.lng,
     heading: picker.both ? null : picker.heading,
     memo: picker.memoPreset || '',
-    src: picker.source || 'shared'
+    src: picker.source || 'shared',
+    // v0.3.3 — 내장 카메라 수정이면 대체할 내장 키(BuiltinKey)를 같이 보낸다 → 서버 replaces_builtin_key
+    bkey: (picker.source === 'builtin' && picker.builtin) ? (picker.builtin.k || '') : ''
   };
   if (window.AndroidShared && window.AndroidShared.prepareSave) {
     window.AndroidShared.prepareSave(JSON.stringify(payload));
@@ -1430,6 +1537,9 @@ function endPicker(keepPaused){
   picker.memoPreset = '';
   picker.source = 'shared';
   picker.builtin = null;
+  picker.hasAnchor = false;
+  picker.anchorLat = null;
+  picker.anchorLng = null;
   updatePickTitles();
   notifyPickState(false);
 }
