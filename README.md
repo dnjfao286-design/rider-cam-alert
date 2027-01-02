@@ -1,4 +1,4 @@
-# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.3.2
+# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.3.3
 
 배달 라이더용 **후면 단속카메라 전용 음성 알림 + 내비처럼 따라오는 실시간 지도 + 통합 설정 화면 + 날씨·통제 + 상세 타임라인 + 후면카메라 제보 + 실시간 공유(방향별)** 안드로이드 앱
 (순수 Kotlin, AndroidX 없음). 플레이스토어 등록 없이 GitHub Actions에서 APK를 만들어 바로 설치합니다.
@@ -6,6 +6,32 @@
 ## 다운로드 (최신 APK)
 - GitHub Release: `https://github.com/dnjfao286-design/rider-cam-alert/releases/latest/download/rider-cam-alert-debug.apk`
 - Actions 빌드 Artifact: `Build APK` 워크플로 실행 결과의 `rider-cam-alert-debug-apk`
+
+## v0.3.3에서 바뀐 것 — 내장 카메라 거리 무관 대체(대체 키) + 위치 수정 100m 제한
+
+정승우님이 v0.3.2에서 배명사거리(K0378) 위치를 옮겼을 때 보라 공유 핀은 새 자리(37.502606, 127.097754, 261°)로 정확히 옮겨졌지만,
+옛 빨간 내장 핀(37.502454, 127.097061)이 **63.4m** 떨어져 있어 45m 억제 반경 밖이라 그대로 보이던 문제를 고쳤다.
+승인: “2 번으로 진행하자~ 대신 100미터 이상은 수정 못하게 하면 되자나ㅏ”.
+
+### 1. 명시적 내장 대체 키 `replaces_builtin_key` (거리 무관)
+- **키 규칙(`BuiltinKey.kt`, 서버와 동일)**: 내장 카메라 좌표를 소수 5자리로 반올림 + 종류 → `rear:37.50245,127.09706` 처럼. 앱 내장 데이터(`cameras.tsv`)에는 관리번호가 없어 좌표+종류로 만든다(좌표가 같은 쌍둥이 후면 카메라 8쌍은 같은 키 = 같은 지점이라 함께 대체).
+- **Supabase**: `public.rider_cam_shared`에 nullable `replaces_builtin_key text` 컬럼 추가. 라이브 `배명사거리` 행(`81d6afc6-…`)에 `rear:37.50245,127.09706` 백필(좌표 37.5026062018214 / 127.097753989802, 방향 261, 방향 메모·위치 메모·제보자·updated_at 그대로). `천일초교 후문 앞:스쿨존` 행은 무변경. `supabase/sql_create.sql` 갱신.
+- **Edge Function `rider-cam-api` v2**: `list`가 `replaces_builtin_key` 포함, `add`는 선택값 저장, `update`는 생략하면 기존 값 보존·`null`이면 해제, 형식이 틀리면 400(`rear:37.50245,127.09706` 형식만).
+- **지도(`map.html`)**: `setSharedCams`의 각 공유 카메라에 `rk`(=replaces_builtin_key)를 싣고, `nearShared(lat, lng, key)`가 활성 공유 후면 카메라 중 `rk === 내장키`이면 45m와 무관하게 내장 핀을 숨긴다. `feedCameras`가 내장 카메라마다 `k`(=BuiltinKey)를 보낸다. 공유 카메라를 삭제·비활성하면 키가 사라져 옛 빨간 핀이 자동 복귀한다.
+- **알림(`AlertEngine.kt`)**: `isSuppressedByShared(..., builtinKey)`가 같은 키의 활성 공유 카메라를 거리와 무관하게 내장 억제로 처리. `replaces_builtin_key`가 `null`인 기존 공유 카메라는 예전처럼 45m 근접 억제만 유지. 내장 카메라를 수정해 공유로 새로 등록하면 그 내장 키를 함께 저장한다.
+- 자동 적용: 키 없는 기존 공유 카메라는 45m 규칙 그대로라 v0.3.2 라이브에도 영향 없다(배명사거리 행만 백필됨).
+
+### 2. 위치 수정은 원래 위치에서 최대 100m까지만
+- **기준 위치(anchor)**: 내장 카메라를 수정할 때 = 그 내장 카메라의 원래 좌표, `replaces_builtin_key`가 있는 공유 카메라를 수정할 때 = 그 키의 내장 카메라 원래 좌표(내장 데이터에 없으면 그 공유 카메라의 현재 좌표), 독립 공유 카메라 = 수정 전 현재 좌표. **새 카메라 추가(＋)는 제한 없음**.
+- **지도(`map.html`)**: 1단계 선택기에 기준점 반경 **100m 점선 원**(카카오 `Circle`, `strokeStyle:'dash'` → SVG `stroke-dasharray:6,8`, `radius:100`)을 그린다. 드래그(마커 `drag`/`dragend`), 지도 탭(`setPickPos`), 5m 미세 이동 버튼(`nudgePick`) 모두 기준점에서 100m를 넘으면 같은 방위각의 100m 지점으로 **클램프**하고 `원래 위치에서 최대 100m까지만 이동할 수 있어요` 토스트를 2초 띄운다. 1단계 정보줄에 `📏 원래 위치에서 63m (최대 100m)` 표시. `pickNext`·`pickSave` 직전에도 한 번 더 확인한다.
+- **Kotlin(`MapActivity.kt`, `EditLimit.kt`)**: `prepareSave`와 `saveShared`에서 서버 저장 전에 `EditLimit.withinLimit(anchor, lat, lng)`(100m + 0.01m)을 재검증하고, 넘으면 저장하지 않고 같은 토스트를 띄운다. `EditLimit.clamp`는 JS와 같은 구면 공식(순수 로직, 단위 테스트 대상).
+- 저장 확인 시트 안내도 `저장하면 기존 빨간 점이 이 위치·방향으로 대체됩니다 (거리 무관 · 공유를 삭제하면 빨간 점이 다시 나타나요)`로 바꿨다.
+
+### 3. 테스트 · 버전
+- `SharedPriorityTest`: v0.3.2 라이브 배명사거리(63.4m, 키 있음)가 내장을 억제하는지, 키 없는 63.4m 공유는 내장이 그대로 울리는지(기존 버그 재현), 다른 내장 카메라는 그대로 알리는지, 비활성·삭제 시 내장이 복귀하는지, 키가 `null`이면 45m 근접 폴백만 하는지 검증 추가.
+- `EditLimitTest`(신설): 63.4m 이동은 허용·100m 경계·250m/400m 이동을 100m로 클램프하고 방위각을 유지하는지.
+- `app/build.gradle`: **`versionCode 12`** / **`versionName "0.3.3"`** (홈 부제·설정 화면 표시 v0.3.3, Overpass UA `rider-cam-alert/0.3.3`).
+- 라이브 Supabase 행 2개(배명사거리·천일초교)와 이전 릴리스(v0.1.0~v0.3.2)는 그대로 유지.
 
 ## v0.3.2에서 바뀐 것 — 라인 카메라 아이콘 + 카메라 탭 시 실제 도로 중심선 따라가는 방향선
 
