@@ -218,4 +218,109 @@ class SharedPriorityTest {
         assertNotNull("공유 목록이 비면 내장 카메라가 기존처럼 알림", res)
         assertEquals("전방 30미터 후면 단속", res!!.message)
     }
+
+    // ── v0.3.3: 명시적 대체 키(replaces_builtin_key) 억제 ──
+
+    /** v0.3.2 라이브 배명사거리 행 그대로: 내장(37.502454, 127.097061)에서 약 63.4m 떨어진 보라 핀, heading 261°, 대체 키 포함. */
+    private fun sharedBaemyeongMoved() = SharedCam(
+        id = "81d6afc6-34ec-4fc7-a0ea-97555f871513",
+        lat = 37.5026062018214,
+        lng = 127.097753989802,
+        camType = "rear",
+        headingDeg = 261,
+        directionLabel = "잠실 방향 (배명사거리 백제고분로)",
+        memo = "승우님 제보: 잠실 방향 주행 시만 단속 (K0378 백제고분로 상행)",
+        reporter = "정승우",
+        replacesBuiltinKey = "rear:37.50245,127.09706"
+    )
+
+    @Test
+    fun builtinKeyFormat_matchesServerRule() {
+        // 서버(rider_cam_shared.replaces_builtin_key)에 넣은 배명사거리 키와 정확히 같은 문자열이어야 한다
+        assertEquals("rear:37.50245,127.09706", BuiltinKey.of(bmyeongLat, bmyeongLng, true))
+        assertTrue("배명 내장-공유 거리는 45m 초과 ∼ 70m 미만", Geo.distance(bmyeongLat, bmyeongLng, 37.5026062018214, 127.097753989802) in 45.0..70.0)
+    }
+
+    // ── 8) 63.4m 떨어진 공유라도 대체 키가 맞으면 내장 카메라는 거리 무관하게 억제된다 ──
+    @Test
+    fun explicitReplacesKey_suppressesBuiltinEvenAt63m() {
+        val shared = listOf(sharedBaemyeongMoved())
+        val bmKey = BuiltinKey.of(bmyeongLat, bmyeongLng, true)
+        // 내장 카메라 남쪽 26m 지점에서 북(0°)으로 접근 → 내장이 울릴 수 있는 상황
+        val rider = dest(bmyeongLat, bmyeongLng, 180.0, 26.0)
+
+        // 대조: v0.3.2 공유(키 없음)에서는 63m 밖이라 45m 근접 억제가 안 되고 내장이 그대로 울렸다(이번에 고친 버그)
+        val legacy = listOf(sharedBaemyeongMoved().copy(replacesBuiltinKey = null))
+        val legacyAlerts = AlertEngine.evaluate(1000L, rider.first, rider.second, 0.0, 10f, 30, true, true, legacy)
+        assertNotNull("키 없는 공유는 63m 밖 → 내장이 그대로 울림(기존 버그 재현)", legacyAlerts)
+        assertEquals("전방 30미터 후면 단속", legacyAlerts!!.message)
+        AlertEngine.reset()
+
+        // 키가 맞으면 63.4m 떨어져 있어도 내장 카메라 억제
+        assertTrue(
+            "대체 키로 억제",
+            AlertEngine.isSuppressedByShared(bmyeongLat, bmyeongLng, shared, true, true, rider.first, rider.second, 30.0, bmKey)
+        )
+        assertNull(
+            "replaces_builtin_key 가 맞으면 거리 무관하게 내장 억제",
+            AlertEngine.evaluate(1000L, rider.first, rider.second, 0.0, 10f, 30, true, true, shared)
+        )
+
+        // 키가 다른 내장 카메라(북쪽 100m 과속 카메라)는 그대로 울린다
+        val farKey = BuiltinKey.of(farCamLat, farCamLng, false)
+        val riderNearFar = dest(farCamLat, farCamLng, 180.0, 26.0)
+        assertFalse(AlertEngine.isSuppressedByShared(farCamLat, farCamLng, shared, true, true, riderNearFar.first, riderNearFar.second, 30.0, farKey))
+        val farRes = AlertEngine.evaluate(1000L, riderNearFar.first, riderNearFar.second, 0.0, 10f, 30, true, true, shared)
+        assertNotNull("키가 다른 내장 카메라는 그대로 알림", farRes)
+        assertTrue("과속 단속 멘트: ${farRes!!.message}", farRes.message.contains("과속 단속"))
+
+        // 다른 내장 키(천일초교)를 가진 공유 카메라는 배명 내장을 억제하지 못한다
+        val wrongKey = listOf(sharedBaemyeongMoved().copy(replacesBuiltinKey = "rear:37.54436,127.13358"))
+        assertFalse(AlertEngine.isSuppressedByShared(bmyeongLat, bmyeongLng, wrongKey, true, true, rider.first, rider.second, 30.0, bmKey))
+    }
+
+    // ── 9) 공유 카메라를 비활성·삭제하면 내장 카메라가 자동 복귀 ──
+    @Test
+    fun deactivatingOrDeletingSharedWithKey_restoresBuiltin() {
+        val active = sharedBaemyeongMoved()
+        val bmKey = BuiltinKey.of(bmyeongLat, bmyeongLng, true)
+        val rider = dest(bmyeongLat, bmyeongLng, 180.0, 26.0)
+
+        // 활성: 억제
+        assertNull(AlertEngine.evaluate(1000L, rider.first, rider.second, 0.0, 10f, 30, true, true, listOf(active)))
+        AlertEngine.reset()
+
+        // is_active=false(비활성): 억제 안 함 → 내장 복귀
+        val off = active.copy(isActive = false)
+        assertFalse(AlertEngine.isSuppressedByShared(bmyeongLat, bmyeongLng, listOf(off), true, true, rider.first, rider.second, 30.0, bmKey))
+        val restored = AlertEngine.evaluate(1000L, rider.first, rider.second, 0.0, 10f, 30, true, true, listOf(off))
+        assertNotNull("비활성 공유는 억제하지 못해 내장이 복귀", restored)
+        assertEquals("전방 30미터 후면 단속", restored!!.message)
+        AlertEngine.reset()
+
+        // 삭제(목록에서 사라짐): 내장 복귀
+        val afterDelete = AlertEngine.evaluate(1000L, rider.first, rider.second, 0.0, 10f, 30, true, true, emptyList())
+        assertNotNull("공유 삭제 후 내장이 복귀", afterDelete)
+        assertEquals("전방 30미터 후면 단속", afterDelete!!.message)
+    }
+
+    // ── 10) replaces_builtin_key 가 null 인 기존 공유 카메라는 예전처럼 45m 근접 억제만 ──
+    @Test
+    fun legacyProximityFallbackStillWorksWhenKeyIsNull() {
+        val legacy = sharedBaemyeong().copy(replacesBuiltinKey = null)   // 내장과 같은 좌표(0m)
+        val bmKey = BuiltinKey.of(bmyeongLat, bmyeongLng, true)
+        val rider = dest(bmyeongLat, bmyeongLng, 180.0, 26.0)
+
+        // 45m 안: 억제(기존 동작)
+        assertTrue(AlertEngine.isSuppressedByShared(bmyeongLat, bmyeongLng, listOf(legacy), true, true, rider.first, rider.second, 30.0, bmKey))
+        assertNull(AlertEngine.evaluate(1000L, rider.first, rider.second, 0.0, 10f, 30, true, true, listOf(legacy)))
+        AlertEngine.reset()
+
+        // 45m 밖(동쪽 60m)으로 옮긴 키 없는 공유 카메라는 내장을 억제하지 못한다 → 예전처럼 내장이 울림
+        val east = dest(bmyeongLat, bmyeongLng, 90.0, 60.0)
+        val movedLegacy = legacy.copy(lat = east.first, lng = east.second)
+        assertFalse(AlertEngine.isSuppressedByShared(bmyeongLat, bmyeongLng, listOf(movedLegacy), true, true, rider.first, rider.second, 30.0, bmKey))
+        val alerts = AlertEngine.evaluate(1000L, rider.first, rider.second, 0.0, 10f, 30, true, true, listOf(movedLegacy))
+        assertNotNull("45m 밖 키 없는 공유 → 내장이 그대로 알림", alerts)
+    }
 }
