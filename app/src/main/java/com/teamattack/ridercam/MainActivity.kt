@@ -26,8 +26,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * v0.3.5 — 라이더허브(RiderHub) 5탭 슈퍼앱 셸.
- *  타임라인 탭: 상단 카카오맵(실제 GPS 경로선·대기 기준 빨간점 마커) + 역지오코딩 주소 + 기준(3/5/10분) 연동 수정.
+ * v0.3.6 — 라이더허브(RiderHub) 5탭 슈퍼앱 셸.
+ *  앱 시작/포그라운드마다 인앱 자동 업데이트 확인(AppUpdater, 2시간 쿨다운) · 타임라인 지도 로드/복귀 레이스 보강
+ *  (relayout + fitBounds 재시도 · 다시 시도 버튼 · RH.onAppResume).
  *
  *  하단 네이티브 5탭(장갑 끼고도 누르기 쉽게 높이 64dp):
  *    1) 날씨      → shell.html 날씨 패널 (현재 날씨·어제 비교·KMA 레이더 1시간/3시간·시간별/7일·송파 도로통제)
@@ -47,7 +48,7 @@ class MainActivity : Activity() {
         const val DEFAULT_LAT = 37.493231
         const val DEFAULT_LNG = 127.090016
         const val DEFAULT_LABEL = "송파 삼전동"
-        const val VERSION_LABEL = "v0.3.5 (versionCode 14)"
+        const val VERSION_LABEL = "v0.3.6 (versionCode 15)"
 
         private const val TAB_WEATHER = 0
         private const val TAB_MAP = 1
@@ -164,10 +165,18 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // v0.3.6 — "알 수 없는 앱 설치 허용" 설정에서 돌아오면 받아 둔 업데이트 설치를 이어서 진행
+        AppUpdater.resumePendingInstall(this)
+        // v0.3.6 — 앱 시작/포그라운드 자동 업데이트 확인(2시간 쿨다운, "나중에" 누른 버전은 당일 무시)
+        AppUpdater.autoCheck(this)
         if (pageReady) {
             pushAlertStatus()
             pushSettlement()
-            if (currentWebTab == "timeline") pushTimeline(currentDate())
+            if (currentWebTab == "timeline") {
+                // v0.3.6 — 탭 복귀/화면 재개 시 지도 relayout·현재 날짜 재렌더 보장
+                js("window.RH && window.RH.onAppResume && window.RH.onAppResume()")
+                pushTimeline(currentDate())
+            }
         }
     }
 

@@ -10,7 +10,8 @@ object Prefs {
     // 홈·설정 화면에서 후면/일반 ON·OFF 스위치를 없앴고, 예전에 저장된 값과 상관없이 항상 이 값을 쓴다.
     fun rearOn(c: Context): Boolean = true
     fun generalOn(c: Context): Boolean = false
-    fun distance(c: Context): Int = sp(c).getInt("distance_m", 30)
+    // v0.3.6 — 기본 알림 거리 30m → 50m (이미 사용자가 직접 바꿔 저장한 값은 그대로 유지)
+    fun distance(c: Context): Int = sp(c).getInt("distance_m", 50)
     fun volume(c: Context): Int = sp(c).getInt("volume", 100)
     fun running(c: Context): Boolean = sp(c).getBoolean("running", false)
     fun paused(c: Context): Boolean = sp(c).getBoolean("paused", false)

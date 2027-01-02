@@ -79,6 +79,7 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
     private var paused = false
     private var updatesOn = false
     private var lastLoc: Location? = null
+    private var lastGoodGps: Location? = null
     private var heading: Double? = null
     private var lastNotifText = ""
     @Volatile
@@ -348,6 +349,15 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun onFix(location: Location) {
+        val nowMs = System.currentTimeMillis()
+        val accM = if (location.hasAccuracy()) location.accuracy else Float.MAX_VALUE
+        val isGps = location.provider == LocationManager.GPS_PROVIDER
+        if (isGps && accM <= 25f) lastGoodGps = location
+        // v0.3.6 — 저정확도 NETWORK fix(accuracy > 50m)가 최근 3초 이내의 정확한 GPS fix(<= 25m) 위치·속도·heading을 덮어쓰지 않도록 보호
+        if (!isGps && location.provider == LocationManager.NETWORK_PROVIDER && accM > 50f) {
+            val good = lastGoodGps
+            if (good != null && nowMs - good.time <= 3000L) return
+        }
         lastFix = location
         val prev = lastLoc
         lastLoc = location

@@ -166,6 +166,10 @@ button{font-family:inherit;cursor:pointer;}
 .tl-map-note{position:absolute;left:50%;bottom:9px;transform:translateX(-50%);z-index:8;
   background:rgba(11,18,32,.86);border:1px solid rgba(255,255,255,.14);border-radius:999px;
   padding:4px 10px;font-size:10.5px;font-weight:800;color:#CBD5E1;white-space:nowrap;display:none;}
+.tl-map-retry{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:9;display:none;
+  border:0;border-radius:999px;background:var(--amber);color:#111827;font-size:12px;font-weight:800;
+  padding:10px 16px;box-shadow:0 4px 14px rgba(0,0,0,.45);white-space:nowrap;}
+.tl-map-retry:active{transform:translateX(-50%) scale(.97);}
 .tlmk{position:relative;width:28px;height:28px;cursor:pointer;}
 .tlmk .tn{position:absolute;left:1px;top:1px;width:26px;height:26px;border-radius:50%;
   background:radial-gradient(circle at 35% 30%,#FF8A8A,#EF4444 58%,#B91C1C);border:2px solid #fff;
@@ -344,7 +348,7 @@ button{font-family:inherit;cursor:pointer;}
     </div>
     <div id="trafficList"><div class="t-empty">도로통제 정보를 불러오는 중…</div></div>
   </div>
-  <div class="footnote">라이더허브 v0.3.5 · 날씨 기상청 예보 기준 · 레이더 기상청 날씨누리 · 도로통제 송파구 공지</div>
+  <div class="footnote">라이더허브 v0.3.6 · 날씨 기상청 예보 기준 · 레이더 기상청 날씨누리 · 도로통제 송파구 공지</div>
 </section>
 
 <!-- ============================ 타임라인 탭 ============================ -->
@@ -364,6 +368,7 @@ button{font-family:inherit;cursor:pointer;}
     <button class="tl-map-all" id="tlMapAll" onclick="RH.mapFitAll()">⤢ 전체 보기</button>
     <div class="tl-map-note" id="tlMapNote"></div>
     <div class="tl-map-msg" id="tlMapMsg">지도 불러오는 중…</div>
+    <button class="tl-map-retry" id="tlMapRetry" onclick="RH.retryTimelineMap()">🔄 지도 다시 불러오기</button>
   </div>
   <div class="tl-summary">
     <div class="s"><span>총 이동</span><b id="tlKm">0km</b></div>
@@ -458,11 +463,11 @@ button{font-family:inherit;cursor:pointer;}
   var LCC = { a: 6378137.0, f: 1 / 298.257223563, lat1: 30, lat2: 60, lat0: 0, lon0: 126 };
 
   var st = {
-    appName: "라이더허브", version: "v0.3.5 (versionCode 14)",
+    appName: "라이더허브", version: "v0.3.6 (versionCode 15)",
     today: "",
     tab: "weather",
     loc: { lat: 37.493231, lng: 127.090016, label: "송파 삼전동", isDefault: true },
-    alert: { running: false, paused: false, distance: 30, volume: 100 },
+    alert: { running: false, paused: false, distance: 50, volume: 100 },
     timelinePrefs: { on: true, dwellMin: 5 },
     weather: null, traffic: null, radar: null,
     radarWin: "1h", radarIdx: 0, radarPlaying: true, radarTimer: null, radarImgs: {}, radarFetchedUrl: "",
@@ -967,16 +972,24 @@ button{font-family:inherit;cursor:pointer;}
   var KAKAO_SDK_URL = "https://dapi.kakao.com/v2/maps/sdk.js?appkey=" + KAKAO_JS_KEY + "&autoload=false&libraries=services";
   var TL_DEFAULT = { lat: 37.493231, lng: 127.090016 };
   var KM = {
-    attempts: 0, maxAttempts: 2, loading: false, sdkReady: false, failed: false,
+    attempts: 0, maxAttempts: 3, loading: false, sdkReady: false, failed: false,
     waitCbs: [], waitSdk: [], timer: null, attemptId: 0,
     map: null, geocoder: null, overlays: [], polylines: [], stayMk: {}, miniPts: [],
     focusLine: null, info: null, items: [],
-    geoMem: {}, geoPending: {}, geoLoaded: false, geoSaveTimer: null
+    geoMem: {}, geoPending: {}, geoLoaded: false, geoSaveTimer: null,
+    // v0.3.6 — 지도 로드/탭 전환 레이스 보강: relayout 타이머·지연 fit·크기 대기
+    relayoutTimers: [], pendingFit: 0, sizeWait: 0
   };
 
   function LL(lat, lng) { return new kakao.maps.LatLng(lat, lng); }
-  function showMapMsg(t) { var e = $("tlMapMsg"); if (e) { e.textContent = t; e.style.display = "flex"; } }
-  function hideMapMsg() { var e = $("tlMapMsg"); if (e) e.style.display = "none"; }
+  function showMapMsg(t, retry) {
+    var e = $("tlMapMsg"); if (e) { e.textContent = t; e.style.display = "flex"; }
+    var r = $("tlMapRetry"); if (r) r.style.display = retry ? "block" : "none";
+  }
+  function hideMapMsg() {
+    var e = $("tlMapMsg"); if (e) e.style.display = "none";
+    var r = $("tlMapRetry"); if (r) r.style.display = "none";
+  }
 
   function geoCachLoad() {
     if (KM.geoLoaded) return;
@@ -1074,7 +1087,7 @@ button{font-family:inherit;cursor:pointer;}
     KM.failed = true;
     KM.loading = false;
     try { clearTimeout(KM.timer); } catch (e) {}
-    showMapMsg("카카오맵을 불러오지 못했어요 · 인터넷 연결을 확인해 주세요 (목록은 그대로 볼 수 있어요)");
+    showMapMsg("카카오맵을 불러오지 못했어요 · 인터넷 연결 확인 후 다시 시도해 주세요 (목록은 그대로 볼 수 있어요)", true);
     kakaoFlush(false);
   }
   function kakaoStart() {
@@ -1089,7 +1102,7 @@ button{font-family:inherit;cursor:pointer;}
       settled = true;
       try { clearTimeout(KM.timer); } catch (e) {}
       KM.loading = false;
-      KM.sdkReady = !!(window.kakao && kakao.maps);
+      KM.sdkReady = !!(window.kakao && kakao.maps && kakao.maps.Map);
       kakaoFlush(true);
     }
     function finishFail() {
@@ -1097,8 +1110,12 @@ button{font-family:inherit;cursor:pointer;}
       settled = true;
       try { clearTimeout(KM.timer); } catch (e) {}
       KM.loading = false;
-      if (KM.attempts < KM.maxAttempts) setTimeout(kakaoStart, 1500);
-      else kakaoFail();
+      if (KM.attempts < KM.maxAttempts) {
+        var wait = 1200 * KM.attempts;
+        setTimeout(function () { if (!KM.sdkReady && !KM.map) kakaoStart(); }, wait);
+      } else {
+        kakaoFail();
+      }
     }
     function requestLoad() {
       try { clearTimeout(KM.timer); } catch (e) {}
@@ -1107,10 +1124,14 @@ button{font-family:inherit;cursor:pointer;}
     }
     if (window.kakao && kakao.maps && kakao.maps.load) { requestLoad(); return; }
     try {
+      // v0.3.6 — 실패한 예전 script 태그를 치우고 재시도 때는 캐시 회피 파라미터를 붙인다
+      var oldSc = document.querySelectorAll("script[data-rh-kakao]");
+      for (var oi = 0; oi < oldSc.length; oi++) { try { oldSc[oi].parentNode.removeChild(oldSc[oi]); } catch (e0) {} }
       var sc = document.createElement("script");
       sc.type = "text/javascript";
       sc.async = true;
-      sc.src = KAKAO_SDK_URL;
+      sc.setAttribute("data-rh-kakao", "1");
+      sc.src = KAKAO_SDK_URL + (KM.attempts > 1 ? ("&_r=" + Date.now()) : "");
       sc.onload = function () {
         if (window.kakao && kakao.maps && kakao.maps.load) requestLoad(); else finishFail();
       };
@@ -1165,7 +1186,9 @@ button{font-family:inherit;cursor:pointer;}
     }
   }
   function fitMapAll() {
-    if (!KM.map) return;
+    if (!KM.map) return false;
+    var el = $("tlMap");
+    if (!el || el.clientWidth <= 0 || el.clientHeight <= 0) return false;   // v0.3.6 — 숨김/크기 0 이면 성공하지 않음
     var pts = (st.day && st.day.points) || [];
     var arr = [];
     for (var i = 0; i < pts.length; i++) arr.push(LL(pts[i][0], pts[i][1]));
@@ -1173,10 +1196,36 @@ button{font-family:inherit;cursor:pointer;}
     for (var k = 0; k < items.length; k++) if (items[k].type === "stay") arr.push(LL(items[k].lat, items[k].lng));
     if (!arr.length) {
       try { KM.map.setLevel(5); } catch (e) {}
-      KM.map.setCenter(LL(TL_DEFAULT.lat, TL_DEFAULT.lng));
-      return;
+      try { KM.map.setCenter(LL(TL_DEFAULT.lat, TL_DEFAULT.lng)); } catch (e2) {}
+      return true;
     }
     fitLatLngs(arr, 18);
+    return true;
+  }
+  // v0.3.6 — 탭 전환 직후 컨테이너 크기 0/레이아웃 미반영 레이스 방지:
+  //   rAF + 150ms + 450ms + 900ms 마다 relayout, 필요한 만큼(최대 2회) fitBounds 를 다시 잡는다.
+  function clearRelayoutTimers() {
+    for (var i = 0; i < KM.relayoutTimers.length; i++) { try { clearTimeout(KM.relayoutTimers[i]); } catch (e) {} }
+    KM.relayoutTimers = [];
+  }
+  function relayoutTimelineTick() {
+    if (!KM.map || !isTimelineVisible()) return;
+    var el = $("tlMap");
+    if (!el || el.clientWidth <= 0 || el.clientHeight <= 0) return;
+    try { KM.map.relayout(); } catch (e) {}
+    if (KM.pendingFit > 0) {
+      if (fitMapAll()) KM.pendingFit--;
+      if (KM.pendingFit === 0 && st.tlFocus >= 0 && KM.items[st.tlFocus]) applyMapFocus(st.tlFocus);
+    }
+  }
+  function scheduleRelayout(refit, reset) {
+    if (!KM.map) return;
+    if (refit) KM.pendingFit = 2;
+    if (reset) clearRelayoutTimers();
+    requestAnimationFrame(function () { relayoutTimelineTick(); });
+    KM.relayoutTimers.push(setTimeout(relayoutTimelineTick, 150));
+    KM.relayoutTimers.push(setTimeout(relayoutTimelineTick, 450));
+    KM.relayoutTimers.push(setTimeout(relayoutTimelineTick, 900));
   }
   function addMoveMini(pos, label, stayPts) {
     var la = pos.getLat(), lo = pos.getLng();
@@ -1255,7 +1304,12 @@ button{font-family:inherit;cursor:pointer;}
       if (pts.length + stayPts.length === 0) { note.textContent = "이 날은 기록이 없어요 · 송파 기본 위치"; note.style.display = "block"; }
       else note.style.display = "none";
     }
-    if (fit) fitMapAll();
+    if (fit) {
+      if (!fitMapAll()) KM.pendingFit = Math.max(KM.pendingFit, 2);
+      scheduleRelayout(false);
+    } else {
+      scheduleRelayout(false);
+    }
     if (st.tlFocus >= 0 && KM.items[st.tlFocus]) applyMapFocus(st.tlFocus);
   }
 
@@ -1309,28 +1363,71 @@ button{font-family:inherit;cursor:pointer;}
     }
   }
 
+  // v0.3.6 — 지도 컨테이너가 실제로 보이고 크기를 가진 뒤(display:none→block 직후 0px 레이스) 생성한다.
+  function waitForTimelineSize(cb) {
+    var tries = 0;
+    function tick() {
+      if (!isTimelineVisible()) { KM.sizeWait = 0; return; }   // 탭을 떠났으면 중단(다시 탭하면 재시도)
+      var el = $("tlMap");
+      if (el && el.clientWidth > 0 && el.clientHeight > 0) { KM.sizeWait = 0; cb(); return; }
+      if (++tries > 60) { KM.sizeWait = 0; cb(); return; }
+      KM.sizeWait = requestAnimationFrame(tick);
+    }
+    KM.sizeWait = requestAnimationFrame(tick);
+  }
   function ensureTimelineMap() {
-    if (KM.failed) { showMapMsg("카카오맵을 불러오지 못했어요 · 인터넷 연결을 확인해 주세요 (목록은 그대로 볼 수 있어요)"); return; }
     if (KM.map) {
-      try { KM.map.relayout(); } catch (e) {}
-      drawTimelineMap(true);
+      // 이미 만들어져 있으면 relayout + (필요 시) fitBounds 를 여러 번 보강한다.
+      if (isTimelineVisible()) {
+        drawTimelineMap(false);
+        scheduleRelayout(true, true);
+      }
       return;
     }
-    showMapMsg("지도 불러오는 중…");
+    if (KM.failed) {
+      showMapMsg("카카오맵을 불러오지 못했어요 · 아래 버튼으로 다시 시도해 주세요 (목록은 그대로 볼 수 있어요)", true);
+      return;
+    }
+    showMapMsg("지도 불러오는 중…", false);
     ensureKakao(function (ok) {
-      if (!ok) { showMapMsg("카카오맵을 불러오지 못했어요 · 인터넷 연결을 확인해 주세요 (목록은 그대로 볼 수 있어요)"); return; }
-      if (KM.map) { drawTimelineMap(true); return; }
-      try {
+      if (!ok) {
+        showMapMsg("카카오맵을 불러오지 못했어요 · 아래 버튼으로 다시 시도해 주세요 (목록은 그대로 볼 수 있어요)", true);
+        return;
+      }
+      if (KM.map) { scheduleRelayout(true, true); return; }
+      waitForTimelineSize(function () {
+        if (KM.map) { scheduleRelayout(true, true); return; }
+        if (!isTimelineVisible()) return;
         var el = $("tlMap");
         if (!el) return;
-        KM.map = new kakao.maps.Map(el, { center: LL(TL_DEFAULT.lat, TL_DEFAULT.lng), level: 5 });
-        hideMapMsg();
-        drawTimelineMap(true);
-      } catch (e) {
-        KM.map = null;
-        showMapMsg("지도를 그리지 못했어요 · 목록은 그대로 볼 수 있어요");
-      }
+        if (el.clientWidth <= 0 || el.clientHeight <= 0) {
+          showMapMsg("지도 화면 크기를 기다리는 중이에요 · 잠시 후 다시 시도해 주세요", true);
+          return;
+        }
+        try {
+          KM.map = new kakao.maps.Map(el, { center: LL(TL_DEFAULT.lat, TL_DEFAULT.lng), level: 5 });
+          hideMapMsg();
+          KM.pendingFit = 2;
+          drawTimelineMap(true);
+          scheduleRelayout(false, true);
+        } catch (e) {
+          KM.map = null;
+          showMapMsg("지도를 그리지 못했어요 · 아래 버튼으로 다시 시도해 주세요 (목록은 그대로 볼 수 있어요)", true);
+        }
+      });
     });
+  }
+  // v0.3.6 — 실패 상태를 지우고 SDK·지도 생성을 처음부터 다시 시도(지도 카드 내 [🔄 지도 다시 불러오기]).
+  function retryTimelineMap() {
+    try { clearTimeout(KM.timer); } catch (e) {}
+    KM.timer = null;
+    KM.failed = false;
+    KM.attempts = 0;
+    KM.loading = false;
+    KM.sdkReady = !!(window.kakao && kakao.maps && kakao.maps.Map);
+    if (KM.map) { scheduleRelayout(true, true); return; }
+    showMapMsg("지도 다시 불러오는 중…", false);
+    ensureTimelineMap();
   }
 
   // ---------------------------------------------------------------- settlement
@@ -1400,7 +1497,13 @@ button{font-family:inherit;cursor:pointer;}
     st.tab = tab;
     var tabs = document.querySelectorAll(".tab");
     for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle("active", tabs[i].id === "tab-" + tab);
-    if (tab === "timeline") { try { if (KM.map) KM.map.relayout(); } catch (e) {} loadDay(st.tlDate || st.today || todayKey()); }
+    if (tab === "timeline") {
+      // v0.3.6 — 탭 전환 직후(숨김→보임) 레이아웃이 잡히기 전에 지도가 그려지는 레이스를 막는다:
+      //   relayout + rAF/150/450/900ms 재시도 + fitBounds 재적용
+      try { if (KM.map) KM.map.relayout(); } catch (e) {}
+      loadDay(st.tlDate || st.today || todayKey());
+      if (KM.map) scheduleRelayout(true, true);
+    }
     if (tab === "settlement") renderSettlement();
     window.scrollTo(0, 0);
   }
@@ -1510,6 +1613,7 @@ button{font-family:inherit;cursor:pointer;}
       var items = KM.items || [];
       if (!(idx >= 0 && idx < items.length)) return;
       st.tlFocus = idx;
+      KM.pendingFit = 0;
       var cards = document.querySelectorAll("#tlList .tl-item");
       for (var i = 0; i < cards.length; i++) {
         cards[i].classList.toggle("focused", Number(cards[i].getAttribute("data-idx")) === idx);
@@ -1519,9 +1623,18 @@ button{font-family:inherit;cursor:pointer;}
     },
     mapFitAll: function () {
       st.tlFocus = -1;
+      KM.pendingFit = 0;
       var cards = document.querySelectorAll("#tlList .tl-item");
       for (var i = 0; i < cards.length; i++) cards[i].classList.remove("focused");
-      if (KM.map) { clearMapFocus(); fitMapAll(); }
+      if (KM.map) { clearMapFocus(); if (!fitMapAll()) KM.pendingFit = 2; scheduleRelayout(false); }
+    },
+    retryTimelineMap: function () { retryTimelineMap(); },
+    // v0.3.6 — MainActivity.onResume: 다른 화면(지도·설정)이나 백그라운드에서 돌아오면 타임라인 지도·데이터 재렌더
+    onAppResume: function () {
+      if (st.tab !== "timeline") return;
+      loadDay(st.tlDate || st.today || todayKey());
+      if (KM.map) scheduleRelayout(true, true);
+      else if (!KM.failed) ensureTimelineMap();
     },
     // ---- settlement modal
     openAdd: function () {

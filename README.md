@@ -1,11 +1,51 @@
-# 🏍️ 라이더허브 (RiderHub · rider-cam-alert) — v0.3.5
+# 🏍️ 라이더허브 (RiderHub · rider-cam-alert) — v0.3.6
 
-배달 라이더용 **5탭 슈퍼앱 셸** — 날씨(실시간 날씨·기상청 레이더 1시간/3시간·송파구 도로통제) / 카메라·지도(v0.3.3 카카오맵·공유·수정 그대로) / 타임라인(카카오맵 경로선·대기 빨간점·주소 표시·3/5/10분 기준 연동) / 정산 초안 / 통합 설정.
+배달 라이더용 **5탭 슈퍼앱 셸** — 날씨(실시간 날씨·기상청 레이더 1시간/3시간·송파구 도로통제) / 카메라·지도(카카오맵·공유·수정 + 🚨 제보 빠른 시트) / 타임라인(카카오맵 경로선·대기 빨간점·주소 표시·3/5/10분 기준 연동) / 정산 초안 / 통합 설정.
+v0.3.6부터 앱 안에서 새 버전을 확인·다운로드·설치합니다.
 (순수 Kotlin, AndroidX 없음). 플레이스토어 등록 없이 GitHub Actions에서 APK를 만들어 바로 설치합니다.
 
 ## 다운로드 (최신 APK)
 - GitHub Release: `https://github.com/dnjfao286-design/rider-cam-alert/releases/latest/download/rider-cam-alert-debug.apk`
 - Actions 빌드 Artifact: `Build APK` 워크플로 실행 결과의 `rider-cam-alert-debug-apk`
+
+## v0.3.6에서 바뀐 것 — 인앱 자동 업데이트 · 알림 거리 선행 보정 · 🚨 제보 핀 선택기/주소 · 타임라인 지도 안정화
+
+승인: v0.3.5 실사용 피드백 — "전방 30m, 이게 단속 음성 울리는 시점이 30m도 아니고 거의 10m 전에서 울리는데?", "사고 제보랑 후면 카메라 제보 같은 게 왜 설정으로 빠져 있어?", "타임라인이 제대로 작동 안 하는 것 같고", "지도는 아까 전에 안 되는 것 같다가 지금은 또 되는 것 같네."
+추가 지시: "일단 지금 나랑 소수인원만 쓰고 있으니까 바로 카메라 업로드시켜 주고, 제보할 때 위치 설정 나옴, 제보하면 위도 경도보다 지도에 핀 위치 수정처럼 나와야지."
+
+### 1. 인앱 자동 업데이트 확인 · 다운로드 · 설치 (`AppUpdater.kt`, `UpdateFileProvider.kt`, `res/xml/file_paths.xml`)
+- 앱 시작/포그라운드(`MainActivity.onResume`)마다 `https://api.github.com/repos/dnjfao286-design/rider-cam-alert/releases/latest`(공개 저장소, 인증 불필요)를 백그라운드로 조회한다. **2시간 쿨다운**(1~6시간 범위)으로 과도한 호출을 막고, `[나중에]`를 누른 버전은 그날 하루 무시한다.
+- `tag_name`(예: `v0.3.7`)을 현재 `BuildConfig.VERSION_NAME`(`0.3.6`)과 숫자 SemVer 로 비교해 더 높으면 APK 에셋(`*.apk`)의 `browser_download_url`을 찾는다(없으면 첫 에셋 URL → `html_url` 폴백). `draft`/`prerelease`는 무시.
+- 새 버전이 있으면 **다크 네이비·앰버 톤 업데이트 모달**: `v0.3.6 → v0.3.7`, 릴리스 노트 요약(최대 6줄), **[나중에]** / **[업데이트]**.
+- **[업데이트]** → `REQUEST_INSTALL_PACKAGES` / `canRequestPackageInstalls()` 확인. 꺼져 있으면 **"알 수 없는 앱 설치 허용"**(`ACTION_MANAGE_UNKNOWN_APP_SOURCES`) 화면으로 안내하고 돌아오면(`onResume` → `resumePendingInstall`) 이어서 설치한다.
+- `cacheDir/updates/riderhub-{ver}.apk` 로 HTTPS 스트리밍 다운로드(리다이렉트 최대 6회 추적) + 진행률(`%` / MB). 실패하면 **[다시 시도]** / **[브라우저에서 열기]** 폴백 모달.
+- 완료 후 `UpdateFileProvider`(authority `${applicationId}.fileprovider`, `res/xml/file_paths.xml`의 `<cache-path name="updates" path="updates/"/>`만 허용, AndroidX 없이 순수 프레임워크 ContentProvider)로 `Intent.ACTION_VIEW`(`application/vnd.android.package-archive`, `FLAG_GRANT_READ_URI_PERMISSION | FLAG_ACTIVITY_NEW_TASK`)를 실행해 시스템 설치창을 바로 띄운다.
+- `⚙ 설정` → 시스템 권한 & 상태 카드에 현재 버전 표시 + **`🔄 업데이트 확인`** 버튼(쿨다운 무시 즉시 확인, 최신이면 `최신 버전이에요 (v0.3.6)` 안내).
+- 순수 로직(`UpdaterCore`): SemVer 숫자 비교 · 미니 JSON 파서로 릴리스 JSON 파싱 · 노트 요약 · 당일 무시 · 파일명 → `AppUpdaterTest` 8건.
+
+### 2. 단속 알림 거리·음성 지연 선행 보정 (`AlertEngine.kt`, `AlertService.kt`, `Prefs.kt`)
+- `effectiveThresholdM(base, speedMps) = base + min(speedMps × 1.3초, 60m)`. 예: 설정 30m · 시속 40km(11.1m/s) → `30 + 14.4 = 44.4m`에서 미리 발화 → GPS(1초)·TTS/블루투스(0.5~1.2초) 지연 뒤 실제 음성이 들릴 때 거의 정확히 30m 전.
+- 내장·공유·라이더 제보 카메라 모두 같은 보정을 쓰고, 멘트는 설정 거리 숫자(`전방 30미터 후면 단속`, `전방 50미터 천호 방향 후면 단속`)로 일관되게 유지한다. 정지·초저속(`3m/s`) 동작은 그대로.
+- `AlertService.onFix`: 저정확도 `NETWORK_PROVIDER` fix(`accuracy > 50m`)가 최근 3초 이내 정확한 `GPS_PROVIDER` fix(`accuracy <= 25m`)의 위치·속도·heading을 덮어쓰지 않는다.
+- 기본 알림 거리 `Prefs.distance` 30m → **50m**(사용자가 직접 바꿔 저장한 값은 유지). 설정 슬라이더 아래 `속도에 맞춰 미리 알려드려요 — 빠를수록 조금 더 앞에서 울려요` 한 줄 추가.
+- `AlertLeadTimeTest` 9건: 0/20/40/60km/h 경계 · 60m 상한 · 정지/NaN 안전 · 내장/공유/제보 발화 거리와 멘트 일관 · 기본 50m.
+
+### 3. `카메라·지도` 화면 **🚨 제보** 빠른 버튼 + 핀 선택기 · 주소 표시 (`map.html`, `MapActivity.kt`)
+- 지도 왼쪽 아래(범례 위, 엄지 닿기 쉬운 곳)에 **`🚨 제보`** 플로팅 버튼 상시 배치. 탭하면 다크 네이비 바텀시트:
+  1. **`⚠️ 사고·위험 제보`** → 지도 핀 선택기(드래그·지도 탭·5m 미세 이동)로 위치를 찍고 → `[다음: 내용 입력 →]` → 상황 메모 입력 시트 → 지도에 ⚠ 핀·팝업(메모·주소·시각·삭제). 저장은 새 로컬 SQLite 테이블 `road_reports`(DB v1→v2 마이그레이션)에만 하고 팝업에 그렇게 표시한다 — 전용 공유 테이블이 없어 `rider_cam_shared`(단속카메라 전용)는 건드리지 않았다.
+  2. **`📷 후면카메라 제보`** → 같은 핀 선택기 1단계(위치) → 2단계(단속 방향 또는 ↔ 양방향) → 저장하면 **바로 `rider-cam-api` `add` 로 공용 `rider_cam_shared` 업로드** → `SharedCamStore` 갱신 → 지도에 보라 공유 핀 즉시 반영(지금은 소수 인원 공유 단계).
+  3. **`✏ 내장 카메라 위치·방향 수정`** → 안내 배너 + 내장 핀 펄스 강조(`지도에서 빨간 내장 카메라를 누르면 ✏ 위치·방향 수정이 열려요`).
+- **위치 설정 핀 선택기 필수**: 두 제보 모두 기존 수정 흐름과 같은 핀 선택기(드래그·탭·5m)가 먼저 열린다. 지도가 아직 준비 전이면 누른 요청을 기억했다가 SDK 로드 즉시 연다(`pendingPick`).
+- **위도·경도 대신 주소**: 카카오 SDK에 `libraries=services` 추가 → `Geocoder().coord2Address`(도로명→지번) → `coord2RegionCode` 폴백 → 핀 선택기 info·제보 확인 시트·지도 팝업에 한국어 주소(예: `송파구 백제고분로 123`) 표시, 실패·오프라인일 때만 좌표 폴백, `localStorage rh_geo_map_v1` 캐시.
+- `⚙ 설정`의 **`📍 후면카메라 제보`** 버튼도 위도·경도 숫자만 보여 주던 저장 다이얼로그 대신 `MapActivity`를 `EXTRA_START_REPORT`로 열어 같은 지도 핀 선택기(주소 표시 → 방향 → 공유 업로드)로 연결했다.
+
+### 4. 타임라인·카메라 지도 간헐적 빈 화면 수정 (`shell.html`, `MapActivity.kt`, `map.html`)
+- 원인: ① 숨겨진 탭(`display:none`)에서 크기 0인 컨테이너에 카카오맵을 만들거나, 탭 전환 직후 레이아웃 전에 `fitBounds`/`relayout`이 한 번만 실행되어 타일·시야가 안 잡히는 레이스 ② SDK 첫 로드 실패·타임아웃 후 `failed` 상태가 남아 다시 시도가 안 되던 문제 ③ 다른 화면(지도·설정)에서 돌아올 때 `relayout`·재렌더가 없던 것.
+- 수정: 탭 진입 시 **컨테이너 크기가 실제로 잡힐 때까지 대기(`waitForTimelineSize`, rAF)** 후 지도 생성 → **`relayout` + `fitBounds`를 rAF · 150ms · 450ms · 900ms에 재적용**(`scheduleRelayout`, 최대 2회 fit; 사용자가 카드 탭하면 취소) → `MainActivity.onResume`이 `RH.onAppResume()`으로 relayout·현재 날짜 재렌더 → 지도 카드에 **`🔄 지도 다시 불러오기`** 버튼(SDK 재시도·캐시 회피 파라미터) → `kakaoStart` 최대 3회 지수 백오프 재시도.
+- `map.html`(카메라·지도)도 같은 보강: 지도 생성 직후 rAF·150·450·900ms `relayout`, `resize`/`visibilitychange` relayout, SDK 본체 로드 타임아웃 자동 재시도 3회, 오류 배너에 **`🔄 다시 시도`** 버튼.
+- 기존 타임라인 기능(경로선·빨간점·주소·3/5/10분 기준·리스트 연동)은 그대로.
+
+---
 
 ## v0.3.5에서 바뀐 것 — 타임라인 카카오맵 · 주소 표시 · 대기 기준 연동
 

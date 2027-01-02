@@ -90,6 +90,26 @@ object AlertEngine {
     private const val AHEAD_LIMIT_DEG = 100.0
     private const val REPORT_BASE_ID = 1_000_000
 
+    /** v0.3.6 — 속도·지연 선행 보정: GPS(1초)·TTS/블루투스(0.5~1.2초) 지연을 미리 당겨 울린다. */
+    const val LEAD_SECONDS = 1.3
+    const val MAX_LEAD_M = 60.0
+
+    /**
+     * v0.3.6 — 설정한 알림 거리를 실제로 "울리기 시작할" 거리로 보정한다.
+     *  effectiveThreshold = base + min(speedMps * 1.3, 60)
+     *  예: 설정 30m · 시속 40km(11.1m/s) → 30 + 14.4 = 44.4m 에서 미리 발화
+     *      → GPS(1초)·TTS/블루투스(0.5~1.2초) 지연 뒤 실제 음성이 들릴 때 거의 정확히 30m 전.
+     *  정지·초저속(speedMps < MIN_SPEED_MPS) 판정은 기존 그대로 유지된다.
+     */
+    fun effectiveThresholdM(baseThresholdM: Int, speedMps: Float): Double {
+        val v = if (speedMps.isNaN() || speedMps < 0f) 0.0 else speedMps.toDouble()
+        val lead = min(v * LEAD_SECONDS, MAX_LEAD_M)
+        return baseThresholdM + lead
+    }
+
+    /** 멘트용 거리 반올림(10m 단위, 최소 10m). 설정 거리 숫자(20/30/50/100/150/200)는 그대로 "전방 N미터"로 유지된다. */
+    private fun announceMeters(meters: Int): Int = (((meters + 5) / 10) * 10).coerceAtLeast(10)
+
     /** v0.2.3 — 이 거리(45m) 안에 활성 공유 카메라가 있으면 같은 지점의 내장 카메라보다 공유 카메라가 우선한다. */
     const val SHARED_SUPPRESS_RADIUS_M = 45.0
 
@@ -166,8 +186,10 @@ object AlertEngine {
         shared: List<SharedCam> = emptyList()
     ): AlertResult? {
         if (!rearOn && !generalOn) return null
-        val radius = threshold + 80.0
-        val resetDist = threshold + REARM_MARGIN_M
+        // v0.3.6 — 속도·지연 선행 보정: 이번 fix 의 속도만큼 미리 넓은 반경에서 발화한다.
+        val effThreshold = effectiveThresholdM(threshold, speedMps)
+        val radius = effThreshold + 80.0
+        val resetDist = effThreshold + REARM_MARGIN_M
         val clusterM = if (threshold <= 50) CLUSTER_SHORT_M else CLUSTER_M
         val ids = CameraStore.query(lat, lon, radius)
         val moving = speedMps >= MIN_SPEED_MPS
@@ -187,7 +209,7 @@ object AlertEngine {
             // v0.2.3 — 같은 지점(45m 내)에 활성 공유 카메라가 있고 라이더 알림 반경 안이면 내장 카메라는 건너뛴다(공유 카메라 우선).
             // v0.3.3 — 공유 카메라의 replaces_builtin_key 가 이 내장 카메라 키와 같으면 거리 무관하게 건너뛴다.
             if (shared.isNotEmpty() &&
-                isSuppressedByShared(cam.lat, cam.lon, shared, rearOn, generalOn, lat, lon, threshold.toDouble(), BuiltinKey.of(cam))
+                isSuppressedByShared(cam.lat, cam.lon, shared, rearOn, generalOn, lat, lon, effThreshold, BuiltinKey.of(cam))
             ) continue
             if (!moving) continue
             if (cam.rear) {
@@ -195,7 +217,7 @@ object AlertEngine {
             } else {
                 if (!generalOn) continue
             }
-            if (d > threshold) continue
+            if (d > effThreshold) continue
             if (alerted.contains(i)) continue
             if (heading != null) {
                 val brg = Geo.bearing(lat, lon, cam.lat, cam.lon)
@@ -225,7 +247,8 @@ object AlertEngine {
         lastAlertMs[bestIdx] = nowMs
 
         val distM = bestDist.toInt().coerceAtLeast(1)
-        return AlertResult(bestIdx, distM, bestCam.rear, messageFor(bestCam, distM))
+        // v0.3.6 — 선행 보정으로 더 일찍 울리므로 멘트는 사용자가 설정한 거리 숫자로 일관되게 안내한다.
+        return AlertResult(bestIdx, distM, bestCam.rear, messageFor(bestCam, threshold))
     }
 
     /** 라이더가 직접 제보한 후면카메라(로컬 SQLite) — 실제 후면 단속이므로 후면으로 안내. */
@@ -239,7 +262,8 @@ object AlertEngine {
         pts: List<ExtraPoint>
     ): AlertResult? {
         if (pts.isEmpty() || speedMps < MIN_SPEED_MPS) return null
-        val resetDist = threshold + REARM_MARGIN_M
+        val effThreshold = effectiveThresholdM(threshold, speedMps)
+        val resetDist = effThreshold + REARM_MARGIN_M
         var best = -1
         var bestDist = Double.MAX_VALUE
         for (k in pts.indices) {
@@ -250,7 +274,7 @@ object AlertEngine {
                 lastAlertMs.remove(id)
                 continue
             }
-            if (d > threshold) continue
+            if (d > effThreshold) continue
             if (alerted.contains(id)) continue
             if (heading != null) {
                 val brg = Geo.bearing(lat, lon, pts[k].lat, pts[k].lon)
@@ -267,7 +291,7 @@ object AlertEngine {
         alerted.add(best)
         lastAlertMs[best] = nowMs
         val distM = bestDist.toInt().coerceAtLeast(1)
-        val dd = (((distM + 5) / 10) * 10).coerceAtLeast(10)
+        val dd = announceMeters(threshold)
         return AlertResult(best, distM, true, "전방 ${dd}미터 후면 단속")
     }
 
@@ -290,7 +314,8 @@ object AlertEngine {
     ): AlertResult? {
         if (cams.isEmpty()) return null
         if (!rearOn && !generalOn) return null
-        val resetDist = threshold + REARM_MARGIN_M
+        val effThreshold = effectiveThresholdM(threshold, speedMps)
+        val resetDist = effThreshold + REARM_MARGIN_M
         val moving = speedMps >= MIN_SPEED_MPS
 
         var best: SharedCam? = null
@@ -312,7 +337,7 @@ object AlertEngine {
             } else {
                 if (!generalOn) continue
             }
-            if (d > threshold) continue
+            if (d > effThreshold) continue
             if (alertedShared.contains(key)) continue
 
             if (cam.headingDeg != null) {
@@ -354,12 +379,12 @@ object AlertEngine {
         lastSharedMs[cam.id] = nowMs
 
         val distM = bestDist.toInt().coerceAtLeast(1)
-        return AlertResult(bestIdx, distM, cam.isRear, sharedMessageFor(cam, distM))
+        return AlertResult(bestIdx, distM, cam.isRear, sharedMessageFor(cam, threshold))
     }
 
     /** 공유 카메라 멘트 — 방향 메모가 있으면 자연스럽게 넣는다. 예: "전방 30미터 천호 방향 후면 단속" */
     fun sharedMessageFor(cam: SharedCam, distMeters: Int): String {
-        val d = (((distMeters + 5) / 10) * 10).coerceAtLeast(10)
+        val d = announceMeters(distMeters)
         val label = cam.directionLabel.trim()
         val dirPart = if (label.isEmpty()) "" else "$label "
         return if (cam.isRear) {
@@ -371,7 +396,7 @@ object AlertEngine {
 
     /** 짧고 빠른 라이더용 멘트 (예: "전방 30미터 후면 단속"). */
     fun messageFor(cam: Camera, distMeters: Int): String {
-        val d = (((distMeters + 5) / 10) * 10).coerceAtLeast(10)
+        val d = announceMeters(distMeters)
         return if (cam.rear) {
             "전방 ${d}미터 후면 단속"
         } else when (cam.type) {

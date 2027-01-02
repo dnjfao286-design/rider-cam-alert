@@ -3,7 +3,7 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
-// v0.3.5 — 고정 서명키(영구 업데이트용). 키스토어·비밀번호는 절대 저장소에 넣지 않고
+// v0.3.6 — 고정 서명키(영구 업데이트용). 키스토어·비밀번호는 절대 저장소에 넣지 않고
 // GitHub Actions Secrets(ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD)에서
 // 환경변수(ANDROID_KEYSTORE_PATH 등)로만 받는다. 워크플로가 시크릿이 없으면 빌드 전에 실패한다.
 def fixedKsPath = System.getenv("ANDROID_KEYSTORE_PATH")
@@ -17,8 +17,8 @@ android {
         applicationId "com.teamattack.ridercam"   // 카카오 디벨로퍼스 Android 등록(앱 ID 1721310)과 일치 — 변경 금지
         minSdk 26
         targetSdk 34
-        versionCode 14
-        versionName "0.3.5"
+        versionCode 15
+        versionName "0.3.6"
     }
 
     signingConfigs {
@@ -55,6 +55,11 @@ android {
 
     kotlinOptions {
         jvmTarget = '17'
+    }
+
+    // v0.3.6 — AppUpdater 가 BuildConfig.VERSION_NAME 을 쓴다
+    buildFeatures {
+        buildConfig true
     }
 
     testOptions {

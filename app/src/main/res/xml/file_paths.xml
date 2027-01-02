@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v0.3.6 — 인앱 업데이트 APK 는 cacheDir/updates 에만 받는다.
+     UpdateFileProvider(authority ${applicationId}.fileprovider)가 이 파일만 읽어서
+     content://com.teamattack.ridercam.fileprovider/updates/riderhub-{ver}.apk 로 설치 Intent 에 넘긴다. -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="updates" path="updates/" />
+</paths>

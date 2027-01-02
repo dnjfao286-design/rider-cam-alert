@@ -24,16 +24,33 @@ data class CamReport(
     val status: String
 )
 
-class RiderDb(c: Context) : SQLiteOpenHelper(c, "rider_timeline.db", null, 1) {
+/** v0.3.6 — 사고·위험 제보(로컬 지도 핀). addr = 카카오 역지오코딩 한국어 주소(비어 있으면 좌표 폴백). */
+data class RoadReport(
+    val id: Long,
+    val ts: Long,
+    val lat: Double,
+    val lng: Double,
+    val memo: String,
+    val addr: String
+)
+
+class RiderDb(c: Context) : SQLiteOpenHelper(c, "rider_timeline.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
+        createTables(db)
+    }
+
+    // v0.3.6 — DB 버전 1 → 2: 사고·위험 제보 테이블만 추가(기존 track_points/stays/camera_reports 그대로)
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createTables(db)
+    }
+
+    private fun createTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS track_points(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, lat REAL, lng REAL, speed REAL, acc REAL)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_tp_ts ON track_points(ts)")
         db.execSQL("CREATE TABLE IF NOT EXISTS stays(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, start_ts INTEGER, end_ts INTEGER, lat REAL, lng REAL, n INTEGER)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_st_date ON stays(date)")
         db.execSQL("CREATE TABLE IF NOT EXISTS camera_reports(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, lat REAL, lng REAL, acc REAL, bearing REAL, speed REAL, memo TEXT, status TEXT DEFAULT 'pending', uploaded_at INTEGER DEFAULT 0)")
-    }
-
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS road_reports(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, lat REAL, lng REAL, memo TEXT, addr TEXT DEFAULT '')")
     }
 }
 
@@ -224,6 +241,52 @@ object Timeline {
         } catch (_: Exception) {
         }
         return false
+    }
+}
+
+/**
+ * v0.3.6 — 사고·위험 제보 로컬 저장(SQLite road_reports). 지도에 ⚠ 핀으로 표시하고, 팝업은 주소를 보여 준다.
+ * (전용 공유 테이블은 아직 없어 로컬 저장만 한다 — rider_cam_shared 는 단속카메라 전용이라 건드리지 않는다)
+ */
+object RoadReports {
+    fun add(c: Context, lat: Double, lng: Double, memo: String, addr: String): Long {
+        return try {
+            val cv = ContentValues()
+            cv.put("ts", System.currentTimeMillis())
+            cv.put("lat", lat)
+            cv.put("lng", lng)
+            cv.put("memo", memo)
+            cv.put("addr", addr)
+            Db.get(c).insert("road_reports", null, cv)
+        } catch (_: Exception) {
+            -1L
+        }
+    }
+
+    fun all(c: Context): ArrayList<RoadReport> {
+        val out = ArrayList<RoadReport>()
+        try {
+            Db.get(c).rawQuery("SELECT id,ts,lat,lng,memo,addr FROM road_reports ORDER BY ts DESC", null).use { cur ->
+                while (cur.moveToNext()) {
+                    out.add(
+                        RoadReport(
+                            cur.getLong(0), cur.getLong(1), cur.getDouble(2), cur.getDouble(3),
+                            cur.getString(4) ?: "", cur.getString(5) ?: ""
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    fun delete(c: Context, id: Long): Boolean {
+        return try {
+            Db.get(c).delete("road_reports", "id=?", arrayOf(id.toString())) > 0
+        } catch (_: Exception) {
+            false
+        }
     }
 }
 

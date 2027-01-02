@@ -46,6 +46,7 @@ class SettingsActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var reportStatus: TextView
     private lateinit var permStatus: TextView
     private lateinit var dataStatus: TextView
+    private var updateStatus: TextView? = null
 
     private var testTts: TextToSpeech? = null
     private var testReady = false
@@ -93,6 +94,8 @@ class SettingsActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onResume() {
         super.onResume()
+        // v0.3.6 — “알 수 없는 앱 설치 허용” 설정에서 돌아오면 업데이트 설치 계속
+        AppUpdater.resumePendingInstall(this)
         updatePermStatus()
         updateReportStatus()
         updateDataStatus()
@@ -248,7 +251,8 @@ class SettingsActivity : Activity(), TextToSpeech.OnInitListener {
         distBar.max = distances.size - 1
         distBar.progress = nearestDistanceIndex(Prefs.distance(this))
         add(c1, distBar, topMargin = 4)
-        add(c1, label("20m · 30m · 50m · 100m · 150m · 200m (기본 30m)", 11.5f, false, Color.parseColor("#888888")))
+        add(c1, label("20m · 30m · 50m · 100m · 150m · 200m (기본 50m)", 11.5f, false, Color.parseColor("#888888")))
+        add(c1, label("속도에 맞춰 미리 알려드려요 — 빠를수록 조금 더 앞에서 울려요", 11.5f, false, Color.parseColor("#1E88E5")))
         distBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val idx = progress.coerceIn(0, distances.size - 1)
@@ -360,9 +364,10 @@ class SettingsActivity : Activity(), TextToSpeech.OnInitListener {
         add(
             c3,
             label(
-                "· 제보 1건당 광고 제거 1일권 (향후 도입 예정)\n" +
-                    "· 같은 지점 다수 제보 시 전체 반영\n" +
-                    "· 5건 이상 쌓이면 자동 업로드 대기 · 내 제보는 지도에 노란핀으로 표시되고 내 알림에도 바로 포함",
+                "· 지금은 소수 인원이 같이 쓰는 단계라, 위치·방향을 찍어 저장하면 바로 모두에게 공유돼요\n" +
+                    "· 지도 왼쪽 아래 🚨 제보 버튼으로도 바로 제보할 수 있어요 (사고·위험 제보 포함)\n" +
+                    "· 핀 선택기에서 위치를 찍으면 위도·경도 대신 주소로 보여요\n" +
+                    "· 같은 지점 다수 제보 시 전체 반영 · 5건 이상 쌓이면 자동 업로드 대기 · 내 제보는 지도에 노란핀으로 표시",
                 11f, false, Color.parseColor("#777777")
             ),
             topMargin = 8
@@ -406,6 +411,22 @@ class SettingsActivity : Activity(), TextToSpeech.OnInitListener {
         add(c5, dataStatus, topMargin = 12)
         add(c5, label(appVersionText(), 13f, true, Color.parseColor("#333333")), topMargin = 6)
 
+        // v0.3.6 — 앱 업데이트: 현재 버전 표시 + 🔄 업데이트 확인(쿨다운 무시하고 즉시 확인)
+        val updateBtn = button("🔄 업데이트 확인", Color.parseColor("#F59E0B"), Color.parseColor("#111827"))
+        add(c5, updateBtn, topMargin = 10, height = 48)
+        val us = label("현재 버전 v${AppUpdater.currentVersion(this)} · 새 버전이 있으면 바로 설치할 수 있어요", 11.5f, false, Color.parseColor("#777777"))
+        add(c5, us, topMargin = 4)
+        updateStatus = us
+        updateBtn.setOnClickListener {
+            val st = updateStatus
+            if (st != null) st.text = "업데이트 확인 중…"
+            AppUpdater.manualCheck(this) { msg ->
+                runOnUiThread {
+                    if (!isFinishing) updateStatus?.text = msg
+                }
+            }
+        }
+
         return scroll
     }
 
@@ -422,7 +443,7 @@ class SettingsActivity : Activity(), TextToSpeech.OnInitListener {
             }
             "앱 버전 v$name (versionCode $code)"
         } catch (_: Exception) {
-            "앱 버전 v0.3.5 (versionCode 14)"
+            "앱 버전 v0.3.6 (versionCode 15)"
         }
     }
 
@@ -485,35 +506,15 @@ class SettingsActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showReportDialog() {
-        val here = currentLatLng()
-        if (here == null) {
-            Toast.makeText(this, "위치를 알 수 없어요. 위치 권한을 허용하고 알림을 잠시 켜 주세요", Toast.LENGTH_LONG).show()
-            return
+        // v0.3.6 — 위도·경도 숫자만 보여 주고 바로 저장하던 방식을 지도 핀 선택기로 바꿨다.
+        //   지도에서 핀을 끌거나 탭/5m 버튼으로 위치를 맞추고(주소 표시) → 방향 찍기 → 바로 공유(rider_cam_shared) 등록.
+        try {
+            val i = Intent(this, MapActivity::class.java)
+            i.putExtra(MapActivity.EXTRA_START_REPORT, true)
+            startActivity(i)
+        } catch (_: Exception) {
+            Toast.makeText(this, "지도를 열지 못했어요. 잠시 후 다시 시도해 주세요", Toast.LENGTH_SHORT).show()
         }
-        val edit = EditText(this)
-        edit.hint = "한 줄 메모 (예: 여기 후면 단속 시작됨)"
-        edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        val box = LinearLayout(this)
-        box.orientation = LinearLayout.VERTICAL
-        box.setPadding(dp(20), dp(8), dp(20), dp(4))
-        box.addView(label("현재 위치", 13f, true))
-        box.addView(label(String.format(Locale.US, "%.5f, %.5f (정확도 ±%.0fm)", here.first, here.second, here.third), 12f, false, Color.parseColor("#666666")))
-        box.addView(edit)
-        AlertDialog.Builder(this)
-            .setTitle("📍 후면카메라 제보")
-            .setView(box)
-            .setMessage("이 위치를 후면 단속카메라 제보로 저장할까요? 주행 중에는 멈춘 뒤 눌러 주세요.")
-            .setNegativeButton("취소", null)
-            .setPositiveButton("제보하기") { _, _ ->
-                val fix = AlertService.lastFix
-                val bearing = if (fix != null && fix.hasBearing()) fix.bearing.toDouble() else 0.0
-                val speed = if (fix != null && fix.hasSpeed()) fix.speed else 0f
-                val id = Reports.add(applicationContext, here.first, here.second, here.third, bearing, speed, edit.text.toString().trim())
-                updateReportStatus()
-                if (id > 0) Toast.makeText(this, "제보 저장됨 · 대기 ${Reports.pendingCount(this)}건", Toast.LENGTH_SHORT).show()
-                else Toast.makeText(this, "제보 저장 실패", Toast.LENGTH_SHORT).show()
-            }
-            .show()
     }
 
     private fun doUpload() {

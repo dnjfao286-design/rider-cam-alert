@@ -57,6 +57,9 @@ import java.util.Locale
  *  - 플로팅 오버레이(map.html): 상단 뒤로/제목 pill, 오른쪽 아래 ⚙ 설정 · ＋ 카메라 추가 · ◎ 내 위치 추적.
  *  - v0.2.4 의 2단계 위치·방향 선택기(추가·수정 공용)와 핀 팝업(✏ 수정 · 🗑 삭제)은 그대로 유지(선택 중에는 추적 일시정지).
  *  - v0.2.3 공유 카메라 우선(45m) · 34px 방향 화살표 핀 · 30초 자동 새로고침 유지.
+ *  v0.3.6 — 🚨 제보 빠른 시트(map.html): 사고·위험 제보(핀 선택기→메모→지도 핀) · 후면카메라 제보(핀 선택기→방향→바로 rider_cam_shared 업로드)
+ *           · 내장 카메라 수정 안내. 핀 선택기·제보 팝업은 위도·경도 대신 카카오 역지오코딩 주소를 보여 준다.
+ *           지도 SDK 로드 실패/지연 재시도·[다시 시도] 버튼·relayout 보강(간헐적 빈 지도 대응).
  */
 class MapActivity : Activity() {
 
@@ -71,10 +74,13 @@ class MapActivity : Activity() {
         private const val KEEP_FOLLOW_PAUSED_AFTER_SAVE_M = 100.0
         /** v0.3.0 — Kakao JS SDK 에 등록된 WebView 기본 URL(Origin/Referer). 지도 문서는 이 주소로 loadDataWithBaseURL 된다. */
         private const val MAP_BASE_URL = "https://appassets.androidplatform.net/"
+        /** v0.3.6 — 설정 화면의 [📍 후면카메라 제보]처럼 지도 핀 선택기를 바로 여는 요청. */
+        const val EXTRA_START_REPORT = "start_report_picker"
     }
 
     private lateinit var web: WebView
     private var pageLoaded = false
+    private var pendingStartReport = false
     @Volatile private var pickerActive = false
 
     private var repairOn = false
@@ -117,6 +123,7 @@ class MapActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repairOn = Prefs.repairOn(this)
+        pendingStartReport = intent?.getBooleanExtra(EXTRA_START_REPORT, false) == true
 
         // v0.3.0 — Kakao Maps JS SDK v2 는 등록된 JS SDK 도메인을 Origin/Referer 로 확인한다.
         // file:///android_asset/map.html 로 열면 Referer 가 없어 타일·SDK 가 401 로 막히므로,
@@ -137,6 +144,14 @@ class MapActivity : Activity() {
                 // v0.2.5 — 페이지가 준비되기 전에 받아 둔 내 위치가 있으면 바로 반영
                 pendingMeJs?.let { js ->
                     web.evaluateJavascript(js, null)
+                }
+                // v0.3.6 — 사고·위험 제보 핀도 바로 올린다
+                web.evaluateJavascript(hazardsJs(), null)
+                // v0.3.6 — 설정 [후면카메라 제보] 등에서 바로 핀 선택기를 연다
+                if (pendingStartReport) {
+                    pendingStartReport = false
+                    val here = currentLocation()
+                    openAddPicker(here?.first, here?.second)
                 }
             }
 
@@ -176,6 +191,7 @@ class MapActivity : Activity() {
             }
         }
         if (pageLoaded) {
+            pushHazardsToMap()
             pushSharedToMap()
             syncShared(force = false, showFailToast = false)
         }
@@ -520,7 +536,7 @@ class MapActivity : Activity() {
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
             c.setRequestProperty("Accept", "application/json")
-            c.setRequestProperty("User-Agent", "rider-cam-alert/0.3.5 (Android; repair-shop layer)")
+            c.setRequestProperty("User-Agent", "rider-cam-alert/0.3.6 (Android; repair-shop layer)")
             val body = "data=" + URLEncoder.encode(query, "UTF-8")
             c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = c.responseCode
@@ -657,10 +673,12 @@ class MapActivity : Activity() {
             sb.append("]")
             val js = "window.setData($lat,$lon,$sb)"
             val rjs = reportsJs()
+            val hjs = hazardsJs()
             runOnUiThread {
                 if (!isFinishing) {
                     web.evaluateJavascript(js, null)
                     web.evaluateJavascript(rjs, null)
+                    web.evaluateJavascript(hjs, null)
                 }
             }
             if (Prefs.repairOn(this)) {
@@ -825,6 +843,27 @@ class MapActivity : Activity() {
                     startLocationUpdates()
                     seedMapLocation()
                 }
+            }
+        }
+
+        /** v0.3.6 — 사고·위험 제보: 핀 선택기에서 고른 위치(주소 포함)로 메모 입력 시트를 띄운다. */
+        @JavascriptInterface
+        fun hazardRequest(lat: Double, lng: Double, addr: String) {
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                showHazardDialog(lat, lng, addr)
+            }
+        }
+
+        /** v0.3.6 — 사고·위험 제보 삭제(내 지도에서만). */
+        @JavascriptInterface
+        fun deleteHazard(id: String) {
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                val rid = id.toLongOrNull() ?: return@runOnUiThread
+                RoadReports.delete(applicationContext, rid)
+                pushHazardsToMap()
+                Toast.makeText(this@MapActivity, "사고·위험 제보를 삭제했어요", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -1092,5 +1131,86 @@ class MapActivity : Activity() {
         }
         sb.append("])")
         return sb.toString()
+    }
+
+    // ── v0.3.6: 사고·위험 제보(로컬 SQLite road_reports) — 지도 핀·팝업은 주소로 표시 ──
+
+    private fun hazardsJs(): String {
+        val fmt = SimpleDateFormat("MM/dd HH:mm", Locale.KOREA)
+        val list = RoadReports.all(this)
+        val sb = StringBuilder("window.setHazards([")
+        for (i in list.indices) {
+            val r = list[i]
+            if (i > 0) sb.append(",")
+            sb.append("{\"id\":").append(r.id)
+            sb.append(",\"a\":").append(String.format(Locale.US, "%.6f", r.lat))
+            sb.append(",\"o\":").append(String.format(Locale.US, "%.6f", r.lng))
+            sb.append(",\"m\":\"").append(jsEscape(r.memo)).append("\"")
+            sb.append(",\"ad\":\"").append(jsEscape(r.addr)).append("\"")
+            sb.append(",\"t\":\"").append(jsEscape(fmt.format(Date(r.ts)))).append("\"}")
+        }
+        sb.append("])")
+        return sb.toString()
+    }
+
+    private fun pushHazardsToMap() {
+        if (!pageLoaded) return
+        val js = hazardsJs()
+        runOnUiThread {
+            if (!isFinishing) web.evaluateJavascript(js, null)
+        }
+    }
+
+    /** JS: 사고·위험 제보 핀 선택기에서 [다음: 내용 입력 →] → 메모 입력 시트 → 로컬 저장 → 지도 핀. */
+    private fun showHazardDialog(lat: Double, lng: Double, addr: String) {
+        val la = if (lat.isFinite() && lat != 0.0) lat else (currentLocation()?.first ?: 37.5048)
+        val lo = if (lng.isFinite() && lng != 0.0) lng else (currentLocation()?.second ?: 127.0901)
+        val where = if (addr.isNotBlank()) addr else String.format(Locale.US, "%.5f, %.5f", la, lo)
+        val edit = EditText(this)
+        edit.hint = "상황 메모 (예: 접촉사고 · 낙하물 · 공사 중)"
+        edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        edit.setSingleLine(true)
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(20), dp(8), dp(20), dp(4))
+        val locView = TextView(this)
+        locView.text = "📍 $where"
+        locView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        locView.setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+        locView.setTextColor(Color.parseColor("#C2410C"))
+        box.addView(locView)
+        val hint = TextView(this)
+        hint.text = "지도에 표시할 사고·위험 위치를 확인하고 한 줄 메모를 적어 주세요."
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        hint.setTextColor(Color.parseColor("#777777"))
+        hint.setPadding(0, dp(4), 0, dp(4))
+        box.addView(hint)
+        box.addView(edit)
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("⚠️ 사고·위험 제보")
+            .setView(box)
+            .setNegativeButton("취소", null)
+            .setPositiveButton("지도에 표시", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val memo = edit.text.toString().trim()
+                if (memo.isEmpty()) {
+                    Toast.makeText(this, "상황 메모를 한 줄 적어 주세요", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val id = RoadReports.add(applicationContext, la, lo, memo, addr.trim())
+                dlg.dismiss()
+                if (id > 0) {
+                    web.evaluateJavascript("window.endPicker && window.endPicker()", null)
+                    pickerActive = false
+                    pushHazardsToMap()
+                    Toast.makeText(this, "사고·위험 제보를 지도에 표시했어요", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "제보를 저장하지 못했어요", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        dlg.show()
     }
 }

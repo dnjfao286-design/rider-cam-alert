@@ -135,6 +135,39 @@ html[data-z="far"] .shared-pin .cam-ico{display:none}
 .pick-tap .tapdot{width:16px;height:16px;border-radius:50%;background:#FFD54F;border:3px solid #D81B60;box-sizing:border-box}
 /* v0.3.3 — 수정 모드 100m 제한: 기준점 주변 점선 원 + 클램프 시 잠깐 뜨는 토스트 */
 #pickToast{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);z-index:2010;background:rgba(24,24,32,.95);color:#FFE082;padding:9px 14px;border-radius:18px;font-size:12.5px;font-weight:bold;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.35);display:none;pointer-events:none}
+/* v0.3.6 — 🚨 제보 빠른 버튼(왼쪽 아래, 범례 위) + 바텀시트 + 사고·위험 제보 핀 */
+#reportFab{position:absolute;left:10px;bottom:68px;z-index:1006;display:flex;align-items:center;gap:6px;height:46px;padding:0 14px 0 12px;border:none;border-radius:23px;background:linear-gradient(180deg,#F59E0B,#D97706);color:#111827;font-size:15px;font-weight:900;line-height:1;box-shadow:0 3px 10px rgba(0,0,0,.32),0 0 0 2px rgba(255,255,255,.85);box-sizing:border-box}
+#reportFab:active{transform:scale(.95)}
+#reportFab .rf-ic{font-size:17px;line-height:1}
+.sheet-wrap{position:absolute;inset:0;z-index:2600;display:none}
+.sheet-wrap.open{display:block}
+.sheet-back{position:absolute;inset:0;background:rgba(2,6,14,.55)}
+.report-sheet{position:absolute;left:0;right:0;bottom:0;background:#111A2C;border-top:1px solid #2A3A57;border-radius:20px 20px 0 0;padding:10px 14px 16px;box-shadow:0 -8px 30px rgba(0,0,0,.5)}
+.report-sheet .grip{width:42px;height:4px;border-radius:2px;background:#334155;margin:0 auto 10px}
+.report-sheet .rs-title{font-size:16px;font-weight:900;color:#F1F5FB;margin:0 2px 10px}
+.rs-item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid #22304A;background:#18233A;border-radius:14px;padding:12px 12px;margin-bottom:8px;box-sizing:border-box}
+.rs-item:active{transform:scale(.985);background:#1E2C47}
+.rs-item .rs-ic{width:40px;height:40px;flex:0 0 40px;border-radius:12px;background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.45);display:flex;align-items:center;justify-content:center;font-size:20px}
+.rs-item .rs-t{flex:1;min-width:0}
+.rs-item .rs-t b{display:block;font-size:14.5px;font-weight:800;color:#F1F5FB}
+.rs-item .rs-t small{display:block;font-size:11px;color:#8FA0B8;margin-top:2px;line-height:1.35}
+.rs-close{width:100%;height:46px;border:1px solid #22304A;background:transparent;color:#CBD5E1;border-radius:12px;font-size:14px;font-weight:800}
+.hazard-pin{width:30px;height:30px;display:flex;align-items:center;justify-content:center}
+.hazard-pin .hdot{width:26px;height:26px;border-radius:50%;background:#FFF7ED;border:2px solid #EA580C;box-sizing:border-box;box-shadow:0 1px 4px rgba(0,0,0,.35),0 0 0 3px rgba(234,88,12,.2);display:flex;align-items:center;justify-content:center;font-size:14px;line-height:1}
+html[data-z="mid"] .hazard-pin{width:24px;height:24px}
+html[data-z="mid"] .hazard-pin .hdot{width:20px;height:20px;font-size:11px}
+html[data-z="far"] .hazard-pin{width:18px;height:18px}
+html[data-z="far"] .hazard-pin .hdot{width:10px;height:10px;font-size:0;border-width:1.5px}
+.hazard-pop{min-width:190px;max-width:250px;font-size:13px;line-height:1.55}
+.hazard-pop b{font-size:14px;color:#C2410C}
+.hazard-pop .haddr{color:#334155}
+.hazard-pop .hnote{color:#64748B;font-size:11px;margin-top:4px}
+.hazard-pop button{margin-top:8px;width:100%;padding:10px 8px;border-radius:9px;border:none;font-weight:bold;font-size:13px;color:#fff;background:#C62828}
+#editGuide{position:absolute;left:50%;bottom:124px;transform:translateX(-50%);z-index:2010;background:rgba(24,24,32,.96);color:#FFE082;padding:10px 14px;border-radius:16px;font-size:12.5px;font-weight:bold;white-space:normal;text-align:center;max-width:82%;box-shadow:0 3px 12px rgba(0,0,0,.4);display:none;pointer-events:none;line-height:1.4}
+.builtin-pin.pulse .bdot{animation:bpulse .7s ease-in-out 4}
+@keyframes bpulse{0%,100%{box-shadow:0 0 0 0 rgba(229,57,53,.0)}50%{box-shadow:0 0 0 9px rgba(229,57,53,.35)}}
+#err #errRetry{margin-left:6px;border:none;border-radius:8px;background:#F59E0B;color:#111827;font-size:12px;font-weight:bold;padding:6px 9px}
+.pick-panel .pinfo .paddr{color:#FFE082}
 </style>
 </head>
 <body>
@@ -148,6 +181,29 @@ html[data-z="far"] .shared-pin .cam-ico{display:none}
   <button type="button" class="fab" id="fabSettings" aria-label="설정" title="설정">⚙</button>
   <button type="button" class="fab" id="fabAdd" aria-label="카메라 추가" title="카메라 추가">＋</button>
   <button type="button" class="fab follow on" id="fabFollow" aria-label="내 위치 추적" title="내 위치 추적">◎</button>
+</div>
+<!-- v0.3.6 — 🚨 제보 빠른 버튼 + 바텀시트 (사고·위험 / 후면카메라 / 내장 수정 안내) -->
+<button type="button" id="reportFab" aria-label="제보" title="제보"><span class="rf-ic">🚨</span><span>제보</span></button>
+<div id="editGuide"></div>
+<div class="sheet-wrap" id="reportSheetWrap">
+  <div class="sheet-back" id="reportSheetBack"></div>
+  <div class="report-sheet" id="reportSheet">
+    <div class="grip"></div>
+    <div class="rs-title">🚨 제보</div>
+    <button type="button" class="rs-item" id="repHazard">
+      <span class="rs-ic">⚠️</span>
+      <span class="rs-t"><b>사고·위험 제보</b><small>지도에서 핀으로 위치를 찍고 사고·공사·낙하물 같은 위험을 메모로 남겨요</small></span>
+    </button>
+    <button type="button" class="rs-item" id="repCam">
+      <span class="rs-ic">📷</span>
+      <span class="rs-t"><b>후면카메라 제보</b><small>핀으로 위치를 찍고 단속 방향을 고르면 바로 공유 등록돼요</small></span>
+    </button>
+    <button type="button" class="rs-item" id="repEdit">
+      <span class="rs-ic">✏</span>
+      <span class="rs-t"><b>내장 카메라 위치·방향 수정</b><small>지도에서 빨간 내장 카메라를 눌러 ✏ 위치·방향 수정(공유 등록)</small></span>
+    </button>
+    <button type="button" class="rs-close" id="repClose">닫기</button>
+  </div>
 </div>
 <div id="pick1" class="pick-panel">
   <div class="ptitle" id="pick1Title">1단계: 카메라 위치를 탭하거나 핀을 끌어 옮기세요</div>
@@ -183,17 +239,20 @@ html[data-z="far"] .shared-pin .cam-ico{display:none}
     <div class="lrow"><span class="lg-ico" style="color:#7B1FA2;border-color:#7B1FA2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3.3"/></svg></span>공유 후면 (눌러서 방향선 확인)</div>
     <div class="lrow"><span class="lg-ico" style="color:#F57F17;border-color:#F57F17"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3.3"/></svg></span>내 제보 (후면)</div>
     <div class="lrow"><span class="dot" style="background:#2E7D32"></span>🔧 오토바이 수리점 (설정에서 ON)</div>
+    <div class="lrow"><span class="dot" style="background:#EA580C"></span>⚠ 사고·위험 제보 (내 지도 표시)</div>
     <div class="lrow" style="color:#666;white-space:normal">후면 전용 · 수정한 내장은 거리 무관 대체 · 45m 내 내장은 공유 우선 · 줌아웃 시 점으로 표시</div>
   </div>
 </div>
-<div id="err">카카오맵을 불러오지 못했어요 · 인터넷 연결을 확인해 주세요</div>
+<div id="err"><span id="errTxt">카카오맵을 불러오지 못했어요 · 인터넷 연결을 확인해 주세요</span><button type="button" id="errRetry">🔄 다시 시도</button></div>
 <script>
 // v0.3.0 — Kakao Maps JavaScript SDK v2 (autoload=false → kakao.maps.load 콜백에서 지도 생성)
 // JavaScript App Key 는 도메인 제한이 걸린 공개 클라이언트 키다(등록 도메인: appassets.androidplatform.net 외 2개).
-var SDK_URL = 'https://dapi.kakao.com/v2/maps/sdk.js?appkey=72bec22dfc7b6d4d2264923717c1a153&autoload=false';
+var SDK_URL = 'https://dapi.kakao.com/v2/maps/sdk.js?appkey=72bec22dfc7b6d4d2264923717c1a153&autoload=false&libraries=services';
 var SDK_TIMEOUT_MS = 9000;
 var SDK_MAX_ATTEMPTS = 3;
 var sdkLoading = false, sdkRequested = false, sdkTimer = null, sdkRetryTimer = null, sdkAttempts = 0, sdkLoadedAt = 0, bootAt = 0;
+var loadAttempts = 0, relayoutTimers = [], pendingPick = null;
+var hazards = [], hazardOverlays = [], pendingHazards = null;
 
 var map, ready = false, pending = null, pendingReports = null, pendingShared = null, pendingMe = null, pendingRepair = null;
 var builtinOverlays = [], reportOverlays = [], repairOverlays = [], sharedOverlays = [];
@@ -213,7 +272,7 @@ var legendOpen = false;
 // v0.3.0 — 길게 누르기(롱프레스)로 새 카메라 추가: 직후에 따라오는 지도 click 한 번은 무시한다
 var suppressClickUntil = 0;
 // v0.2.4 — 2단계 위치·방향 선택기 상태
-var picker = { on:false, mode:'add', id:'', lat:0, lng:0, heading:null, both:false, step:1, marker:null, line:null, tapMark:null, tapLat:null, tapLng:null, memoPreset:'', source:'shared', builtin:null, hasAnchor:false, anchorLat:null, anchorLng:null, anchorCircle:null };
+var picker = { on:false, mode:'add', id:'', lat:0, lng:0, heading:null, both:false, step:1, marker:null, line:null, tapMark:null, tapLat:null, tapLng:null, memoPreset:'', source:'shared', builtin:null, hasAnchor:false, anchorLat:null, anchorLng:null, anchorCircle:null, addr:null, addrKey:'', addrTimer:null };
 var PICK_DEFAULT_TITLE1 = '1단계: 카메라 위치를 탭하거나 핀을 끌어 옮기세요';
 var PICK_DEFAULT_TITLE2 = '2단계: 단속 방향 쪽 지도를 탭하세요 (또는 ↔ 양방향)';
 var PICK_HINT_BUILTIN = '저장하면 기존 빨간 점이 이 위치·방향으로 대체됩니다 (거리 무관 · 삭제하면 빨간 점 복귀)';
@@ -231,12 +290,39 @@ function LL(lat, lng){ return new kakao.maps.LatLng(lat, lng); }
 
 function showSdkError(){
   var e = document.getElementById('err');
-  if (e) { e.textContent = '카카오맵을 불러오지 못했어요 · 인터넷 연결을 확인해 주세요'; e.style.display = 'block'; }
+  var t = document.getElementById('errTxt');
+  if (t) t.textContent = '카카오맵을 불러오지 못했어요 · 인터넷 연결을 확인해 주세요';
+  else if (e) e.textContent = '카카오맵을 불러오지 못했어요 · 인터넷 연결을 확인해 주세요';
+  if (e) e.style.display = 'block';
 }
 
 function hideSdkError(){
   var e = document.getElementById('err');
   if (e) e.style.display = 'none';
+}
+
+// v0.3.6 — 지도가 만들어지거나 화면에 다시 보일 때 크기 0 레이스 방지: rAF + 150/450/900ms 로 relayout + 재적용
+function relayoutMapSoon(){
+  function tick(){
+    try { if (map && map.relayout) map.relayout(); } catch (e) {}
+  }
+  requestAnimationFrame(tick);
+  for (var i = 0; i < relayoutTimers.length; i++) { try { clearTimeout(relayoutTimers[i]); } catch (e) {} }
+  relayoutTimers = [setTimeout(tick, 150), setTimeout(tick, 450), setTimeout(tick, 900)];
+}
+
+// v0.3.6 — SDK 로드/초기화 실패 후 [다시 시도] 버튼·자동 재시도용: 실패 상태를 지우고 다시 부팅한다.
+function retryMapSdk(){
+  hideSdkError();
+  if (map) { relayoutMapSoon(); return; }
+  clearTimeout(sdkTimer); clearTimeout(sdkRetryTimer);
+  sdkTimer = null; sdkRetryTimer = null;
+  sdkLoading = false; sdkRequested = false; sdkAttempts = 0; sdkLoadedAt = 0; loadAttempts = 0; bootAt = 0;
+  var old = document.querySelectorAll('script[data-kakao-sdk]');
+  for (var i = 0; i < old.length; i++) { try { old[i].parentNode.removeChild(old[i]); } catch (e) {} }
+  if (typeof kakao !== 'undefined' && kakao.maps && kakao.maps.load) { init(); return; }
+  try { delete window.kakao; } catch (e) { window.kakao = undefined; }
+  bootSdk();
 }
 
 // v0.3.0 — SDK 로더 스크립트를 직접 넣어 onerror(오프라인 등)를 잡고 몇 번 다시 시도한다.
@@ -249,7 +335,8 @@ function bootSdk(){
   sdkLoading = true;
   var s = document.createElement('script');
   s.type = 'text/javascript';
-  s.src = SDK_URL;
+  s.setAttribute('data-kakao-sdk', '1');
+  s.src = SDK_URL + (sdkAttempts > 1 ? '&_r=' + Date.now() : '');
   s.onload = function(){
     sdkLoading = false;
     sdkLoadedAt = Date.now();
@@ -281,7 +368,13 @@ function init(){
   sdkTimer = setTimeout(function(){
     if (ready || map) return;
     sdkRequested = false;
-    showSdkError();
+    // v0.3.6 — 본체 로드 실패/지연도 자동 재시도(최대 3회) 후 배너
+    loadAttempts++;
+    if (loadAttempts < 3) {
+      setTimeout(function(){ if (!map) { sdkRequested = false; init(); } }, 1200 * loadAttempts);
+    } else {
+      showSdkError();
+    }
   }, SDK_TIMEOUT_MS);
   try {
     // autoload=false 로 불러온 SDK 의 본체(지도·오버레이 등)가 준비되면 콜백이 불린다.
@@ -302,6 +395,7 @@ function onSdkLoaded(){
     applyZoomLevel();
     ready = true;
     hideSdkError();
+    if (pendingHazards) { var ph = pendingHazards; pendingHazards = null; applyHazards(ph); }
     if (pendingReports) { var pr = pendingReports; pendingReports = null; applyReports(pr); }
     if (pendingShared) { var ps = pendingShared; pendingShared = null; sharedCams = ps || []; applyShared(); }
     if (pending) { var p = pending; pending = null; apply(p.lat, p.lon, p.cams); }
@@ -309,12 +403,14 @@ function onSdkLoaded(){
     if (pendingRepair) { var rq = pendingRepair; pendingRepair = null; setRepairShops(rq[0], rq[1], rq[2], rq[3]); }
     if (repairEnabled) setRepairEnabled(true);
     updateFollowUi();
+    relayoutMapSoon();
+    // v0.3.6 — 지도가 준비되기 전에 누른 제보/추가 핀 선택기는 준비되는 즉시 연다
+    if (pendingPick) { var pp = pendingPick; pendingPick = null; try { pp(); } catch (e2) {} }
   } catch (e) {
     map = null; ready = false; sdkRequested = false;
     showSdkError();
   }
 }
-
 function mapContainer(){ return document.getElementById('map'); }
 
 function addMapListeners(){
@@ -865,6 +961,45 @@ function applyReports(list){
   }
 }
 
+// v0.3.6 — 사고·위험 제보: 로컬 SQLite(road_reports) → 지도 핀·팝업 (위도·경도 대신 주소)
+// list: [{id, a:lat, o:lng, m:memo, ad:addr, t:tsText}]
+function setHazards(list){
+  hazards = list || [];
+  if (!ready) { pendingHazards = hazards; init(); return; }
+  applyHazards(hazards);
+}
+function applyHazards(list){
+  if (list) hazards = list;
+  hazards = hazards || [];
+  clearOverlays(hazardOverlays);
+  if (!ready || !map) return;
+  for (var i = 0; i < hazards.length; i++) {
+    (function(h){
+      var node = document.createElement('div');
+      node.className = 'hazard-pin rc-ov';
+      node.title = '사고·위험 제보' + (h.m ? ' · ' + h.m : '');
+      node.innerHTML = '<div class="hdot">⚠</div>';
+      var addrTxt = h.ad ? escapeHtml(h.ad) : (Number(h.a).toFixed(5) + ', ' + Number(h.o).toFixed(5));
+      var html = '<div class="hazard-pop"><b>⚠️ 사고·위험 제보</b><br/>' + (h.m ? escapeHtml(h.m) + '<br/>' : '')
+        + '<span class="haddr">📍 ' + addrTxt + '</span><br/>🕒 ' + escapeHtml(h.t || '')
+        + '<div class="hnote">내 지도에 저장됨 · 공유 서버 연동 준비 중</div>'
+        + '<button type="button" onclick="deleteHazard(\'' + String(h.id) + '\')">🗑 삭제</button></div>';
+      node.addEventListener('click', function(ev){
+        ev.stopPropagation();
+        if (picker.on) return;
+        showPopup(h.a, h.o, html, {kind:'hazard'});
+      });
+      hazardOverlays.push(new kakao.maps.CustomOverlay({ map: map, position: LL(h.a, h.o), content: node, xAnchor: 0.5, yAnchor: 0.5, zIndex: 260, clickable: true }));
+    })(hazards[i]);
+  }
+}
+function deleteHazard(id){
+  closePopup();
+  if (window.AndroidShared && window.AndroidShared.deleteHazard) { window.AndroidShared.deleteHazard(String(id)); return; }
+  hazards = (hazards || []).filter(function(h){ return String(h.id) !== String(id); });
+  applyHazards(hazards);
+}
+
 function setData(lat, lon, cams){
   if (!ready) { pending = {lat:lat, lon:lon, cams:cams}; init(); return; }
   apply(lat, lon, cams);
@@ -1105,6 +1240,83 @@ function compassName(deg){
   return names[Math.round(d / 45) % 8];
 }
 
+// ── v0.3.6: 역지오코딩(services) — 핀 선택기·제보·팝업에서 위도·경도 숫자 대신 한국어 주소를 보여 준다
+var GEO = { mem: {}, pending: {}, loaded: false, saveTimer: null, geocoder: null };
+function geoLoad(){
+  if (GEO.loaded) return;
+  GEO.loaded = true;
+  try {
+    var raw = localStorage.getItem('rh_geo_map_v1');
+    if (raw) {
+      var o = JSON.parse(raw);
+      if (o && typeof o === 'object') for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k) && typeof o[k] === 'string') GEO.mem[k] = o[k];
+    }
+  } catch (e) {}
+}
+function geoSave(){
+  if (GEO.saveTimer) return;
+  GEO.saveTimer = setTimeout(function(){
+    GEO.saveTimer = null;
+    try {
+      var keys = Object.keys(GEO.mem);
+      if (keys.length > 400) {
+        var trimmed = {};
+        for (var i = keys.length - 400; i < keys.length; i++) trimmed[keys[i]] = GEO.mem[keys[i]];
+        GEO.mem = trimmed;
+      }
+      localStorage.setItem('rh_geo_map_v1', JSON.stringify(GEO.mem));
+    } catch (e) {}
+  }, 500);
+}
+function addrKeyOf(lat, lng){ return Number(lat).toFixed(4) + ',' + Number(lng).toFixed(4); }
+function shortAddr(s){
+  s = String(s || '').trim();
+  s = s.replace(/^(서울특별시|서울|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|세종특별자치시|경기도|강원특별자치도|충청북도|충청남도|전북특별자치도|전라남도|경상북도|경상남도|제주특별자치도)\s+/, '');
+  return s;
+}
+function resolveAddressMap(lat, lng, cb){
+  geoLoad();
+  var k = addrKeyOf(lat, lng);
+  if (GEO.mem[k]) { cb(GEO.mem[k]); return; }
+  if (typeof kakao === 'undefined' || !kakao.maps || !kakao.maps.services) { cb(null); return; }
+  if (GEO.pending[k]) { GEO.pending[k].push(cb); return; }
+  GEO.pending[k] = [cb];
+  function finish(label){
+    var q = GEO.pending[k] || [];
+    delete GEO.pending[k];
+    if (label) { GEO.mem[k] = label; geoSave(); }
+    for (var i = 0; i < q.length; i++) { try { q[i](label || null); } catch (e) {} }
+  }
+  try {
+    if (!GEO.geocoder) GEO.geocoder = new kakao.maps.services.Geocoder();
+    GEO.geocoder.coord2Address(lng, lat, function(result, status){
+      var label = null;
+      try {
+        if (status === kakao.maps.services.Status.OK && result && result.length) {
+          var r = result[0];
+          if (r.roadAddress && r.roadAddress.address_name) label = shortAddr(r.roadAddress.address_name);
+          else if (r.address && r.address.address_name) label = shortAddr(r.address.address_name);
+        }
+      } catch (e) {}
+      if (label) { finish(label); return; }
+      try {
+        GEO.geocoder.coord2RegionCode(lng, lat, function(res2, status2){
+          var l2 = null;
+          try {
+            if (status2 === kakao.maps.services.Status.OK && res2 && res2.length) {
+              var h = null;
+              for (var i = 0; i < res2.length; i++) if (res2[i].region_type === 'H') { h = res2[i]; break; }
+              if (!h) h = res2[0];
+              l2 = ((h.region_2depth_name || '') + ' ' + (h.region_3depth_name || '')).trim();
+            }
+          } catch (e) {}
+          finish(l2);
+        });
+      } catch (e2) { finish(null); }
+    });
+  } catch (e) { finish(null); }
+}
+
 // ── v0.2.4: 지도에서 찍는 2단계 위치·방향 선택기 (추가·수정 공용) ──
 // 1단계: 큰 미리보기 핀(Kakao Marker, 드래그 가능)을 끌거나 지도를 탭해 위치를 1m 단위로 맞춘다.
 // 2단계: 지도를 탭하면 핀→탭 지점 방위각을 계산해 점선+회전 화살표로 보여 주고, ↔ 양방향 버튼도 고를 수 있다.
@@ -1180,7 +1392,13 @@ function drawAnchorCircle(){
 }
 
 function startPick(mode, id, lat, lng, heading, bothPreset, anchorLat, anchorLng){
-  if (!ready || !map) { init(); return; }
+  // v0.3.6 — 지도(SDK)가 아직 준비 전이면 대기시켰다가 onSdkLoaded 에서 바로 연다(제보 버튼 조기 탭 대응)
+  if (!ready || !map) {
+    pendingPick = function(){ startPick(mode, id, lat, lng, heading, bothPreset, anchorLat, anchorLng); };
+    if (!map) init();
+    return;
+  }
+  pendingPick = null;
   closePopup();
   var la = (lat === null || lat === undefined) ? NaN : Number(lat);
   var lo = (lng === null || lng === undefined) ? NaN : Number(lng);
@@ -1206,6 +1424,7 @@ function startPick(mode, id, lat, lng, heading, bothPreset, anchorLat, anchorLng
   picker.memoPreset = '';
   picker.source = 'shared';
   picker.builtin = null;
+  picker.addr = null; picker.addrKey = ''; clearTimeout(picker.addrTimer);
   var h = (heading === null || heading === undefined || heading === '') ? NaN : Number(heading);
   picker.heading = isFinite(h) ? (((Math.round(h) % 360) + 360) % 360) : null;
   if (picker.both) picker.heading = null;
@@ -1246,6 +1465,11 @@ function onPickMarkerMoved(){
 function startAddPicker(lat, lng){
   // v0.3.3 — 새 카메라 추가에는 이동 제한 없음(anchor 없음)
   startPick('add', '', lat, lng, null, false);
+}
+
+// v0.3.6 — 사고·위험 제보: 핀 선택기(드래그·탭·5m) 로 위치를 찍은 뒤 [다음: 내용 입력 →] 으로 메모를 받는다.
+function startHazardPicker(lat, lng){
+  startPick('hazard', '', lat, lng, null, false);
 }
 
 function startEditPicker(id, lat, lng, heading, anchorLat, anchorLng){
@@ -1290,14 +1514,17 @@ function editBuiltin(idx){
 
 function updatePickTitles(){
   var builtin = picker.source === 'builtin';
+  var hazard = picker.mode === 'hazard';
   var t1 = document.getElementById('pick1Title');
   var t2 = document.getElementById('pick2Title');
   var h1 = document.getElementById('pick1Hint');
   var h2 = document.getElementById('pick2Hint');
-  if (t1) t1.textContent = builtin ? '1단계: 기존 빨간 점(내장 카메라) 위치 — 핀을 끌거나 지도를 탭해 옮기세요 (최대 100m)' : (PICK_DEFAULT_TITLE1 + (picker.hasAnchor ? ' · 원래 위치에서 최대 100m' : ''));
+  if (t1) t1.textContent = hazard ? '1단계: 사고·위험 위치를 핀으로 맞춰 주세요 (드래그·탭·5m)' : (builtin ? '1단계: 기존 빨간 점(내장 카메라) 위치 — 핀을 끌거나 지도를 탭해 옮기세요 (최대 100m)' : (PICK_DEFAULT_TITLE1 + (picker.hasAnchor ? ' · 원래 위치에서 최대 100m' : '')));
   if (t2) t2.textContent = PICK_DEFAULT_TITLE2;
-  if (h1) { h1.textContent = builtin ? PICK_HINT_BUILTIN : ''; h1.style.display = builtin ? 'block' : 'none'; }
+  if (h1) { h1.textContent = hazard ? '핀 위치를 정한 뒤 [다음: 내용 입력 →]을 누르면 상황 메모를 적어 지도에 표시해요' : (builtin ? PICK_HINT_BUILTIN : ''); h1.style.display = (builtin || hazard) ? 'block' : 'none'; }
   if (h2) { h2.textContent = builtin ? PICK_HINT_BUILTIN : ''; h2.style.display = builtin ? 'block' : 'none'; }
+  var nextBtn = document.getElementById('pick1Next');
+  if (nextBtn) nextBtn.textContent = hazard ? '다음: 내용 입력 →' : '다음: 방향 찍기 →';
 }
 
 function pickPinKind(){
@@ -1323,6 +1550,9 @@ function clearPickLayers(){
 function setOverlayForPick(hidden){
   var fc = document.getElementById('fabCol'); if (fc) fc.style.display = hidden ? 'none' : 'flex';
   var tp = document.getElementById('topPill'); if (tp) tp.style.display = hidden ? 'none' : 'flex';
+  var rf = document.getElementById('reportFab'); if (rf) rf.style.display = hidden ? 'none' : 'flex';
+  var gd = document.getElementById('editGuide'); if (gd && hidden) gd.style.display = 'none';
+  if (hidden) closeReportSheet();
 }
 
 function showPickStep(step){
@@ -1418,16 +1648,41 @@ function pickHasDirection(){
   return picker.both || (picker.heading !== null && picker.heading !== undefined);
 }
 
-function updatePickUi(){
+// v0.3.6 — 핀 위치를 한국어 주소로 보여 준다(변환 전엔 "주소 확인 중…", 실패·오프라인일 때만 좌표 폴백)
+function updatePickInfoText(){
   var i1 = document.getElementById('pick1Info');
-  if (i1) {
-    var t1 = '📍 위치 ' + picker.lat.toFixed(6) + ', ' + picker.lng.toFixed(6) + ' (드래그·탭·5m 버튼으로 미세 조정)';
-    if (picker.hasAnchor) {
-      var ad = pickDistFromAnchor(picker.lat, picker.lng);
-      t1 += ' · 📏 원래 위치에서 ' + (ad >= PICK_MAX_MOVE_M ? '100' : ad.toFixed(0)) + 'm (최대 100m)';
-    }
-    i1.textContent = t1;
+  if (!i1) return;
+  var coords = picker.lat.toFixed(6) + ', ' + picker.lng.toFixed(6);
+  var addrTxt = picker.addr ? picker.addr : (picker.addr === '' ? coords : '주소 확인 중…');
+  var t1 = '📍 ' + addrTxt;
+  if (picker.mode === 'hazard') t1 += ' · 사고·위험 위치';
+  t1 += ' (드래그·탭·5m 버튼으로 미세 조정)';
+  if (picker.hasAnchor) {
+    var ad = pickDistFromAnchor(picker.lat, picker.lng);
+    t1 += ' · 📏 원래 위치에서 ' + (ad >= PICK_MAX_MOVE_M ? '100' : ad.toFixed(0)) + 'm (최대 100m)';
   }
+  i1.textContent = t1;
+}
+function refreshPickAddress(){
+  if (!picker.on) return;
+  var k = addrKeyOf(picker.lat, picker.lng);
+  if (picker.addrKey === k) return;
+  picker.addrKey = k;
+  picker.addr = null;
+  clearTimeout(picker.addrTimer);
+  picker.addrTimer = setTimeout(function(){
+    if (!picker.on) return;
+    var la = picker.lat, lo = picker.lng, kk = addrKeyOf(la, lo);
+    resolveAddressMap(la, lo, function(label){
+      if (!picker.on || addrKeyOf(picker.lat, picker.lng) !== kk) return;
+      picker.addr = label || '';
+      updatePickInfoText();
+    });
+  }, 320);
+  updatePickInfoText();
+}
+function updatePickUi(){
+  if (picker.on) { refreshPickAddress(); updatePickInfoText(); }
   var i2 = document.getElementById('pick2Info');
   var bothBtn = document.getElementById('pick2Both');
   var saveBtn = document.getElementById('pick2Save');
@@ -1449,6 +1704,15 @@ function updatePickUi(){
 
 function pickNext(){
   if (!picker.on) return;
+  // v0.3.6 — 사고·위험 제보: 핀 위치를 고른 뒤 [다음: 내용 입력 →] → 네이티브 메모 입력 → 지도 핀으로 표시
+  if (picker.mode === 'hazard') {
+    if (window.AndroidShared && window.AndroidShared.hazardRequest) {
+      window.AndroidShared.hazardRequest(picker.lat, picker.lng, picker.addr || '');
+    } else {
+      pickToast('앱에서 사고·위험 제보를 저장해요');
+    }
+    return;
+  }
   // v0.3.3 — 2단계로 넘어가기 전에 100m 제한 한 번 더 확인(클램프를 지나도 안전하게)
   if (picker.hasAnchor && pickDistFromAnchor(picker.lat, picker.lng) > PICK_MAX_MOVE_M + 0.05) {
     pickToast('원래 위치에서 최대 100m까지만 이동할 수 있어요');
@@ -1537,6 +1801,7 @@ function endPicker(keepPaused){
   picker.memoPreset = '';
   picker.source = 'shared';
   picker.builtin = null;
+  picker.addr = null; picker.addrKey = ''; clearTimeout(picker.addrTimer);
   picker.hasAnchor = false;
   picker.anchorLat = null;
   picker.anchorLng = null;
@@ -1645,6 +1910,46 @@ function escapeHtml(s){
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+// ── v0.3.6: 🚨 제보 빠른 버튼 + 바텀시트 ──
+function openReportSheet(){
+  if (picker.on) return;
+  var w = document.getElementById('reportSheetWrap'); if (w) w.classList.add('open');
+}
+function closeReportSheet(){
+  var w = document.getElementById('reportSheetWrap'); if (w) w.classList.remove('open');
+}
+function mapCenterLatLng(){
+  if (ready && map) { try { var c = map.getCenter(); return [c.getLat(), c.getLng()]; } catch (e) {} }
+  return [37.5048, 127.0901];
+}
+function showEditGuide(){
+  var g = document.getElementById('editGuide');
+  if (!g) return;
+  g.textContent = '지도에서 빨간 내장 카메라를 누르면 ✏ 위치·방향 수정(공유 등록)이 열려요';
+  g.style.display = 'block';
+  var pins = document.querySelectorAll('#map .builtin-pin');
+  for (var i = 0; i < pins.length; i++) pins[i].classList.add('pulse');
+  setTimeout(function(){
+    g.style.display = 'none';
+    var p2 = document.querySelectorAll('#map .builtin-pin');
+    for (var j = 0; j < p2.length; j++) p2[j].classList.remove('pulse');
+  }, 4200);
+}
+function reportHazardFromSheet(){
+  closeReportSheet();
+  var c = mapCenterLatLng();
+  startHazardPicker(c[0], c[1]);
+}
+function reportCamFromSheet(){
+  closeReportSheet();
+  var c = mapCenterLatLng();
+  startAddPicker(c[0], c[1]);
+}
+function reportEditFromSheet(){
+  closeReportSheet();
+  showEditGuide();
+}
+
 // v0.2.5 — 미니멀 플로팅 오버레이 버튼 연결
 function wireControls(){
   var b;
@@ -1669,13 +1974,29 @@ function wireControls(){
   b = document.getElementById('legendChip'); if (b) b.addEventListener('click', function(){ setLegendOpen(true); });
   b = document.getElementById('legendClose'); if (b) b.addEventListener('click', function(ev){ ev.stopPropagation(); setLegendOpen(false); });
   b = document.getElementById('legendHead'); if (b) b.addEventListener('click', function(){ setLegendOpen(false); });
+  // v0.3.6 — 🚨 제보 빠른 버튼·바텀시트 + SDK 다시 시도
+  b = document.getElementById('reportFab'); if (b) b.addEventListener('click', openReportSheet);
+  b = document.getElementById('reportSheetBack'); if (b) b.addEventListener('click', closeReportSheet);
+  b = document.getElementById('repClose'); if (b) b.addEventListener('click', closeReportSheet);
+  b = document.getElementById('repHazard'); if (b) b.addEventListener('click', reportHazardFromSheet);
+  b = document.getElementById('repCam'); if (b) b.addEventListener('click', reportCamFromSheet);
+  b = document.getElementById('repEdit'); if (b) b.addEventListener('click', reportEditFromSheet);
+  b = document.getElementById('errRetry'); if (b) b.addEventListener('click', retryMapSdk);
 }
 wireControls();
+window.addEventListener('resize', function(){ relayoutMapSoon(); });
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) relayoutMapSoon(); });
 setLegendOpen(false);
 document.documentElement.setAttribute('data-z', 'near');
 
 window.setData = setData;
 window.setReports = setReports;
+window.setHazards = setHazards;
+window.deleteHazard = deleteHazard;
+window.startHazardPicker = startHazardPicker;
+window.openReportSheet = openReportSheet;
+window.closeReportSheet = closeReportSheet;
+window.retryMapSdk = retryMapSdk;
 window.setRepairEnabled = setRepairEnabled;
 window.setRepairStatus = setRepairStatus;
 window.setRepairShops = setRepairShops;
