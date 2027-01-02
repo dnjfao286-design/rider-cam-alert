@@ -59,7 +59,7 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "Fixed signing keystore ready: $(stat -c%s "$RUNNER_TEMP/riderhub-signing.p12") bytes"
 
-      - name: Unit tests (direction + shared priority + bearing + edit limit + gps jump filter + settlement)
+      - name: Unit tests (direction + shared priority + bearing + edit limit + gps jump filter + settlement + radar + timeline map)
         shell: bash
         run: gradle testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee test.log
 
@@ -112,17 +112,17 @@ jobs:
           path: dist/rider-cam-alert-debug.apk
           if-no-files-found: error
 
-      # 배포는 수동 실행(workflow_dispatch) 또는 커밋 메시지에 RELEASE_v0.3.4 가 있을 때만.
+      # 배포는 수동 실행(workflow_dispatch) 또는 커밋 메시지에 RELEASE_v0.3.5 가 있을 때만.
       # 중간 커밋(코드 업로드)에서는 빌드·테스트만 돌리고 Release 는 건드리지 않는다(v0.1.0~v0.3.3 보존).
       - name: Create or update GitHub Release
-        if: success() && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'RELEASE_v0.3.4'))
+        if: success() && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'RELEASE_v0.3.5'))
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v0.3.4"
-          TITLE="라이더허브 v0.3.4 (RiderHub 5탭 초안 · 고정 서명키 · 레이더 1시간/3시간 · 타임라인 GPS튐 방지)"
-          NOTES="라이더허브(RiderHub) v0.3.4 초안 — versionCode 13. ① 고정 서명키: 영구 키스토어(PKCS12, RSA 2048, 10000일)를 GitHub Actions Secrets(ANDROID_KEYSTORE_BASE64/PASSWORD/KEY_ALIAS/KEY_PASSWORD)로만 주입해 debug APK 도 같은 인증서로 서명. 시크릿이 없으면 빌드 전에 실패하고, 빌드 후 keytool 로 인증서 SHA-256(ED:4A:54:F8:...:40:A8)을 다시 확인한다. ② 이름·아이콘: 앱 이름 라이더허브, 보내주신 모터사이클 아이콘(텍스트 제외 크롭)을 adaptive icon(ic_launcher_fg + #121C26)으로 적용. ③ 다크 네이비·앰버 5탭 셸(하단 네이티브 탭, 높이 58dp+): 날씨 / 카메라·지도(기존 v0.3.3 MapActivity 그대로) / 타임라인 / 정산 / 설정(기존 통합 설정 그대로). ④ 날씨 탭: weather-api 실시간(현재 기온·체감·바람·습도·강수확률·어제 대비·도로 결빙/미끄럼 배너), KMA wgis-nuri 합성 레이더 프레임을 직접 받아 현재 지역 중심으로 잘라 애니메이션 + 1시간(6장)/3시간(18장) 토글 + 기상청 지도 크게보기 링크, 시간별·7일 예보(중복 날짜 없음), 송파구 도로통제·행사 카드. ⑤ 타임라인 탭: rider_timeline.db 날짜 이동(< 오늘 >)·세로 카드, 3분 이상 대기 빨간점(대기·N분), 이동 구간 파란점. ⑥ GpsJumpFilter(순수 Kotlin): 정확도 50m 초과 거부, 140km/h 초과 물리적 불가능 점프 거부(60초 이상 끊김은 재획득 허용), 같은 자리 3연속 점프 시 재동기화, 체류 열기 2연속·닫기 2연속(80m 히스테리시스) 확인 + GpsJumpFilterTest. ⑦ 정산 초안: 오늘 완료/대기 합계, 최근 7일 막대, + 정산 추가(쿠팡이츠/배민/배달대행/기타·날짜·건수·금액·메모·완료/대기) 로컬 저장, 항목 삭제 + SettlementMath 테스트. 이전 릴리스(v0.1.0~v0.3.3)와 라이브 rider_cam_shared 행은 유지."
+          TAG="v0.3.5"
+          TITLE="라이더허브 v0.3.5 (타임라인 카카오맵·경로선·빨간점 마커·주소 표시·3/5/10분 기준 연동)"
+          NOTES="라이더허브(RiderHub) v0.3.5 — versionCode 14. ① 타임라인 탭 상단 카카오맵 카드(높이 300px, 우측 상단 전체 보기): 카카오맵 JS SDK v2(앱 ID 1721310, services 라이브러리 포함, appassets.androidplatform.net Origin/Referer)로 오늘의 실제 GPS 경로(GpsJumpFilter 통과 track_points)를 Polyline 으로 그리고 fitBounds, 기록 없으면 송파 기본 중심. ② 선택 기준(3/5/10분) 이상 대기 위치에 🔴 빨간점 마커(번호+분 배지), 미만은 앰버 점, 이동 구간 시작/끝 파란 미니 마커(출발/현재·도착). ③ 지도↔리스트 연동: 대기 카드 탭 → 해당 좌표 이동·확대·마커 강조·인포 배지, 이동 카드 탭 → 구간 bounds 확대·경로 앰버 강조·인포 배지, 전체 보기 → 전체 동선 재맞춤. ④ 역지오코딩: coord2Address(도로명→지번)→coord2RegionCode 폴백으로 좌표 대신 한국어 주소 표시, 같은 좌표 메모리/localStorage 캐시, 실패 시 좌표 폴백. ⑤ 3/5/10분 기준 연동 버그 수정: 요약 카드 라벨·건수, 안내 문구, 지도 범례, 카드 배지, 빨간점/카드/마커가 모두 선택 기준 하나로 계산. ⑥ TimelineMap.kt 순수 Kotlin 구간 계산 + TimelineMapTest 9건 추가. ⑦ 카카오맵 로드 실패 시 리스트는 정상 동작하는 폴백. 이전 릴리스(v0.1.0~v0.3.4)와 라이브 rider_cam_shared 행은 유지."
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/rider-cam-alert-debug.apk -R "$GITHUB_REPOSITORY" --clobber
             gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --title "$TITLE" --notes "$NOTES"

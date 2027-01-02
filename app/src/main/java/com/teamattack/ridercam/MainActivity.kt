@@ -26,7 +26,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * v0.3.4 — 라이더허브(RiderHub) 5탭 슈퍼앱 셸.
+ * v0.3.5 — 라이더허브(RiderHub) 5탭 슈퍼앱 셸.
+ *  타임라인 탭: 상단 카카오맵(실제 GPS 경로선·대기 기준 빨간점 마커) + 역지오코딩 주소 + 기준(3/5/10분) 연동 수정.
  *
  *  하단 네이티브 5탭(장갑 끼고도 누르기 쉽게 높이 64dp):
  *    1) 날씨      → shell.html 날씨 패널 (현재 날씨·어제 비교·KMA 레이더 1시간/3시간·시간별/7일·송파 도로통제)
@@ -46,7 +47,7 @@ class MainActivity : Activity() {
         const val DEFAULT_LAT = 37.493231
         const val DEFAULT_LNG = 127.090016
         const val DEFAULT_LABEL = "송파 삼전동"
-        const val VERSION_LABEL = "v0.3.4 (versionCode 13)"
+        const val VERSION_LABEL = "v0.3.5 (versionCode 14)"
 
         private const val TAB_WEATHER = 0
         private const val TAB_MAP = 1
@@ -303,15 +304,18 @@ class MainActivity : Activity() {
         o.put("date", date)
         val pts = Timeline.dayPoints(this, date)
         val pa = JSONArray()
+        val tlPts = ArrayList<TlPoint>(pts.size)
         for (p in pts) {
             val a = JSONArray()
             a.put(p.lat)
             a.put(p.lng)
             a.put(p.ts)
             pa.put(a)
+            tlPts.add(TlPoint(p.lat, p.lng, p.ts))
         }
         o.put("points", pa)
         val sa = JSONArray()
+        val tlStays = ArrayList<TlStay>()
         for (s in Timeline.dayStays(this, date)) {
             val so = JSONObject()
             so.put("start", s.startTs)
@@ -319,9 +323,34 @@ class MainActivity : Activity() {
             so.put("lat", s.lat)
             so.put("lng", s.lng)
             sa.put(so)
+            tlStays.add(TlStay(s.startTs, s.endTs, s.lat, s.lng))
         }
         o.put("stays", sa)
         o.put("today", currentDate())
+
+        // v0.3.5 — 타임라인 지도·리스트 공용 구간 목록(이동/대기). red 는 현재 설정된 대기 기준(dwellMin)으로 계산.
+        val dwell = Prefs.dwellMin(this)
+        o.put("dwellMin", dwell)
+        val ia = JSONArray()
+        for (it in TimelineMap.buildItems(tlPts, tlStays, dwell)) {
+            val io = JSONObject()
+            io.put("type", it.type)
+            io.put("start", it.start)
+            io.put("end", it.end)
+            io.put("mins", it.mins)
+            io.put("red", it.red)
+            io.put("lat", it.lat)
+            io.put("lng", it.lng)
+            io.put("distM", it.distM)
+            io.put("fromLat", it.fromLat)
+            io.put("fromLng", it.fromLng)
+            io.put("toLat", it.toLat)
+            io.put("toLng", it.toLng)
+            io.put("p0", it.p0)
+            io.put("p1", it.p1)
+            ia.put(io)
+        }
+        o.put("items", ia)
         return o.toString()
     }
 

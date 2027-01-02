@@ -148,6 +148,51 @@ button{font-family:inherit;cursor:pointer;}
 .tl-badge.blue{background:rgba(59,130,246,.18);color:#93C5FD;}
 .tl-empty{background:var(--card);border:1px dashed var(--line);border-radius:14px;padding:22px 14px;text-align:center;
   font-size:12.5px;color:var(--muted);line-height:1.5;}
+/* ---------- timeline map (v0.3.5) ---------- */
+.tl-map-card{position:relative;height:300px;border-radius:18px;overflow:hidden;margin-bottom:10px;
+  border:1px solid rgba(34,48,74,.95);background:#0D1626;box-shadow:0 8px 22px rgba(0,0,0,.28);}
+#tlMap{position:absolute;inset:0;}
+.tl-map-all{position:absolute;right:9px;top:9px;z-index:8;border:1px solid rgba(255,255,255,.2);
+  background:rgba(11,18,32,.86);color:#E2E8F0;font-size:11.5px;font-weight:800;border-radius:10px;
+  padding:6px 9px;backdrop-filter:blur(6px);white-space:nowrap;}
+.tl-map-all:active{transform:scale(.97);}
+.tl-map-legend{position:absolute;left:9px;top:9px;z-index:8;display:flex;align-items:center;gap:5px;
+  background:rgba(11,18,32,.86);border:1px solid rgba(255,255,255,.14);border-radius:10px;
+  padding:5px 8px;font-size:10px;font-weight:800;color:#CBD5E1;backdrop-filter:blur(6px);white-space:nowrap;}
+.tl-map-legend .lg-red{width:8px;height:8px;border-radius:50%;background:var(--red);display:inline-block;box-shadow:0 0 0 2px rgba(239,68,68,.3);}
+.tl-map-legend .lg-blue{width:8px;height:8px;border-radius:50%;background:#38BDF8;display:inline-block;}
+.tl-map-msg{position:absolute;inset:0;z-index:7;display:flex;align-items:center;justify-content:center;
+  text-align:center;padding:26px;font-size:12px;font-weight:700;color:#CBD5E1;background:rgba(11,18,32,.72);line-height:1.5;}
+.tl-map-note{position:absolute;left:50%;bottom:9px;transform:translateX(-50%);z-index:8;
+  background:rgba(11,18,32,.86);border:1px solid rgba(255,255,255,.14);border-radius:999px;
+  padding:4px 10px;font-size:10.5px;font-weight:800;color:#CBD5E1;white-space:nowrap;display:none;}
+.tlmk{position:relative;width:28px;height:28px;cursor:pointer;}
+.tlmk .tn{position:absolute;left:1px;top:1px;width:26px;height:26px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#FF8A8A,#EF4444 58%,#B91C1C);border:2px solid #fff;
+  color:#fff;font-size:12px;font-weight:900;line-height:1;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 2px 8px rgba(0,0,0,.45),0 0 0 4px rgba(239,68,68,.22);}
+.tlmk .tm{position:absolute;left:50%;top:29px;transform:translateX(-50%);white-space:nowrap;
+  background:rgba(11,18,32,.9);border:1px solid rgba(239,68,68,.55);color:#FCA5A5;
+  font-size:9.5px;font-weight:800;padding:1px 5px;border-radius:999px;}
+.tlmk.amber .td{position:absolute;left:9px;top:9px;width:10px;height:10px;border-radius:50%;
+  background:var(--amber);border:1.5px solid #fff;box-shadow:0 0 0 3px rgba(245,158,11,.22);}
+.tlmk.amber .tm{border-color:rgba(245,158,11,.55);color:#FCD34D;top:22px;}
+.tlmk.focus .tn{box-shadow:0 0 0 3px #F59E0B,0 0 16px rgba(245,158,11,.85);}
+.tlmk.focus .td{box-shadow:0 0 0 3px #F59E0B,0 0 12px rgba(245,158,11,.85);}
+.tlmk.focus .tm{border-color:#F59E0B;color:#FCD34D;background:rgba(11,18,32,.96);}
+.tlmv{position:relative;width:14px;height:14px;}
+.tlmv .td{position:absolute;left:2px;top:2px;width:10px;height:10px;border-radius:50%;background:#38BDF8;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);}
+.tlmv i{position:absolute;left:50%;top:13px;transform:translateX(-50%);font-style:normal;white-space:nowrap;
+  background:rgba(11,18,32,.82);color:#BAE6FD;font-size:9px;font-weight:800;padding:0 4px;border-radius:6px;}
+.tl-info{background:rgba(11,18,32,.94);border:1px solid rgba(245,158,11,.65);
+  border-radius:10px;padding:6px 9px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.45);text-align:center;}
+.tl-info b{display:block;font-size:11px;font-weight:900;color:#FCD34D;}
+.tl-info span{display:block;font-size:9.5px;color:#CBD5E1;font-weight:700;margin-top:1px;}
+.tl-item{cursor:pointer;}
+.tl-item.focused .tl-card{border-color:var(--amber);box-shadow:0 0 0 1px rgba(245,158,11,.55),0 6px 16px rgba(0,0,0,.3);}
+.tl-item.focused .tl-card.stay-red{border-color:#F59E0B;background:linear-gradient(160deg,rgba(239,68,68,.2),rgba(19,28,46,.92));}
+.tl-addr{color:#CBD5E1;}
+.tl-addr.loading{opacity:.72;}
 /* ---------- settlement ---------- */
 .settle-top{background:linear-gradient(160deg,#1B2A44 0%,#131C2E 70%);}
 .big{font-size:30px;font-weight:800;letter-spacing:-1px;margin-top:4px;}
@@ -299,7 +344,7 @@ button{font-family:inherit;cursor:pointer;}
     </div>
     <div id="trafficList"><div class="t-empty">도로통제 정보를 불러오는 중…</div></div>
   </div>
-  <div class="footnote">라이더허브 v0.3.4 · 날씨 기상청 예보 기준 · 레이더 기상청 날씨누리 · 도로통제 송파구 공지</div>
+  <div class="footnote">라이더허브 v0.3.5 · 날씨 기상청 예보 기준 · 레이더 기상청 날씨누리 · 도로통제 송파구 공지</div>
 </section>
 
 <!-- ============================ 타임라인 탭 ============================ -->
@@ -313,11 +358,18 @@ button{font-family:inherit;cursor:pointer;}
     <button class="date-btn" id="tlNext" onclick="RH.shiftDay(1)">›</button>
     <button class="today-btn" onclick="RH.gotoToday()">오늘</button>
   </div>
+  <div class="tl-map-card" id="tlMapCard">
+    <div id="tlMap"></div>
+    <div class="tl-map-legend" id="tlMapLegend">대기 5분↑ <span class="lg-red"></span> 빨간점 · <span class="lg-blue"></span> 이동</div>
+    <button class="tl-map-all" id="tlMapAll" onclick="RH.mapFitAll()">⤢ 전체 보기</button>
+    <div class="tl-map-note" id="tlMapNote"></div>
+    <div class="tl-map-msg" id="tlMapMsg">지도 불러오는 중…</div>
+  </div>
   <div class="tl-summary">
     <div class="s"><span>총 이동</span><b id="tlKm">0km</b></div>
     <div class="s"><span>주행</span><b id="tlDrive">0분</b></div>
     <div class="s"><span>대기</span><b id="tlDwell">0분</b></div>
-    <div class="s"><span>3분↑ 대기</span><b id="tlRedCount" style="color:#FCA5A5">0회</b></div>
+    <div class="s"><span id="tlRedLabel">5분↑ 대기</span><b id="tlRedCount" style="color:#FCA5A5">0회</b></div>
   </div>
   <div class="tl-ctrl">
     <button id="tlOnBtn" class="pill pill-on" onclick="RH.toggleTimeline()">📅 기록 ON</button>
@@ -326,7 +378,7 @@ button{font-family:inherit;cursor:pointer;}
       <button class="seg-btn" data-dwell="5" onclick="RH.setDwell(5)">5분</button>
       <button class="seg-btn" data-dwell="10" onclick="RH.setDwell(10)">10분</button>
     </div>
-    <span class="small muted">대기 3분↑ = <span class="dot dot-red" style="width:8px;height:8px;margin:0;vertical-align:middle"></span> 빨간점</span>
+    <span class="small muted" id="tlHint">대기 5분↑ = <span class="dot dot-red" style="width:8px;height:8px;margin:0;vertical-align:middle"></span> 빨간점</span>
   </div>
   <div class="tl-list" id="tlList"></div>
 </section>
@@ -406,7 +458,7 @@ button{font-family:inherit;cursor:pointer;}
   var LCC = { a: 6378137.0, f: 1 / 298.257223563, lat1: 30, lat2: 60, lat0: 0, lon0: 126 };
 
   var st = {
-    appName: "라이더허브", version: "v0.3.4 (versionCode 13)",
+    appName: "라이더허브", version: "v0.3.5 (versionCode 14)",
     today: "",
     tab: "weather",
     loc: { lat: 37.493231, lng: 127.090016, label: "송파 삼전동", isDefault: true },
@@ -414,7 +466,7 @@ button{font-family:inherit;cursor:pointer;}
     timelinePrefs: { on: true, dwellMin: 5 },
     weather: null, traffic: null, radar: null,
     radarWin: "1h", radarIdx: 0, radarPlaying: true, radarTimer: null, radarImgs: {}, radarFetchedUrl: "",
-    day: null, tlDate: "",
+    day: null, tlDate: "", tlFocus: -1,
     settlement: [],
     modal: { platform: "쿠팡이츠", done: true },
     delArmed: null, delArmedTimer: null
@@ -737,7 +789,78 @@ button{font-family:inherit;cursor:pointer;}
     var s = d.getFullYear() + "." + pad2(d.getMonth() + 1) + "." + pad2(d.getDate());
     return { date: s, dow: dow + "요일" + (key === st.today ? " · 오늘" : "") };
   }
-  function renderTimeline() {
+  function isTimelineVisible() {
+    var el = $("tab-timeline");
+    return !!(el && el.classList && el.classList.contains("active"));
+  }
+  function curDwell() {
+    var d = Number(st.timelinePrefs && st.timelinePrefs.dwellMin);
+    return (d === 3 || d === 5 || d === 10) ? d : (d > 0 ? d : 5);
+  }
+
+  // v0.3.5 — 타임라인 구간 목록. Android 브리지가 보낸 day.items(Kotlin TimelineMap)가 있으면 구조는 그대로 쓰고
+  //          빨간점 여부(red)만 "선택한 대기 기준(dwellMin)"으로 다시 계산한다. 없으면 같은 규칙으로 여기서 계산한다.
+  function tlBuildItems(day, dwellMin) {
+    var pts = (day && day.points) || [];
+    var rawStays = (day && day.stays) || [];
+    if (day && day.items && day.items.length) {
+      var out = [];
+      for (var i = 0; i < day.items.length; i++) {
+        var s = day.items[i];
+        var mins = s.type === "stay" ? Math.max(1, Math.round(Number(s.mins || 0))) : 0;
+        out.push({
+          type: s.type, start: s.start, end: s.end, mins: mins,
+          red: s.type === "stay" && mins >= dwellMin,
+          lat: Number(s.lat || 0), lng: Number(s.lng || 0), distM: Number(s.distM || 0),
+          fromLat: Number(s.fromLat || 0), fromLng: Number(s.fromLng || 0),
+          toLat: Number(s.toLat || 0), toLng: Number(s.toLng || 0),
+          p0: typeof s.p0 === "number" ? s.p0 : -1, p1: typeof s.p1 === "number" ? s.p1 : -1
+        });
+      }
+      return out;
+    }
+    var stays = rawStays.slice().sort(function (a, b) { return a.start - b.start; });
+    if (!pts.length && !stays.length) return [];
+    var items = [];
+    function moveItem(a, b) {
+      var distM = 0, p0 = -1, p1 = -1, t, u;
+      for (t = 1; t < pts.length; t++) {
+        if (pts[t][2] >= a && pts[t][2] <= b) distM += haversine(pts[t - 1][0], pts[t - 1][1], pts[t][0], pts[t][1]);
+      }
+      for (u = 0; u < pts.length; u++) {
+        if (pts[u][2] >= a && pts[u][2] <= b) { if (p0 < 0) p0 = u; p1 = u; }
+      }
+      var fLat = 0, fLng = 0, tLat = 0, tLng = 0;
+      if (p0 >= 0) {
+        var fi = p0 > 0 ? p0 - 1 : p0;
+        fLat = pts[fi][0]; fLng = pts[fi][1]; tLat = pts[p1][0]; tLng = pts[p1][1];
+      } else {
+        var before = null, after = null;
+        for (var v = 0; v < pts.length; v++) {
+          if (pts[v][2] < a) before = pts[v];
+          if (pts[v][2] > b && !after) after = pts[v];
+        }
+        if (before) { fLat = before[0]; fLng = before[1]; }
+        if (after) { tLat = after[0]; tLng = after[1]; } else { tLat = fLat; tLng = fLng; }
+      }
+      items.push({ type: "move", start: a, end: b, mins: 0, red: false, lat: fLat, lng: fLng, distM: distM,
+        fromLat: fLat, fromLng: fLng, toLat: tLat, toLng: tLng, p0: p0, p1: p1 });
+    }
+    var cursor = pts.length ? pts[0][2] : stays[0].start;
+    for (var s2 = 0; s2 < stays.length; s2++) {
+      var stv = stays[s2];
+      if (stv.start > cursor) moveItem(cursor, stv.start);
+      var m2 = Math.max(1, Math.round((stv.end - stv.start) / 60000));
+      items.push({ type: "stay", start: stv.start, end: stv.end, mins: m2, red: m2 >= dwellMin,
+        lat: stv.lat, lng: stv.lng, distM: 0, fromLat: stv.lat, fromLng: stv.lng, toLat: stv.lat, toLng: stv.lng, p0: -1, p1: -1 });
+      if (stv.end > cursor) cursor = stv.end;
+    }
+    var lastTs = pts.length ? pts[pts.length - 1][2] : 0;
+    if (lastTs > cursor) moveItem(cursor, lastTs);
+    return items;
+  }
+
+  function renderTimeline(refit) {
     var day = st.day;
     var key = (day && day.date) || st.tlDate || st.today;
     st.tlDate = key;
@@ -751,27 +874,21 @@ button{font-family:inherit;cursor:pointer;}
     var onBtn = $("tlOnBtn");
     onBtn.textContent = on ? "📅 기록 ON" : "📅 기록 OFF";
     onBtn.className = "pill " + (on ? "pill-on" : "pill-paused");
-    var dwellMin = (st.timelinePrefs && st.timelinePrefs.dwellMin) || 5;
+    var dwellMin = curDwell();
     var segBtns = document.querySelectorAll("#dwellSeg .seg-btn");
     for (var i = 0; i < segBtns.length; i++) {
       segBtns[i].classList.toggle("active", Number(segBtns[i].getAttribute("data-dwell")) === dwellMin);
     }
+    // v0.3.5 — 선택 기준(3/5/10분)이 요약 라벨·안내 문구·지도 범례·카드 배지·빨간점까지 전부 같은 값으로 움직인다.
+    $("tlRedLabel").textContent = dwellMin + "분↑ 대기";
+    $("tlHint").innerHTML = '대기 ' + dwellMin + '분↑ = <span class="dot dot-red" style="width:8px;height:8px;margin:0;vertical-align:middle"></span> 빨간점';
+    var lg = $("tlMapLegend");
+    if (lg) lg.innerHTML = '대기 ' + dwellMin + '분↑ <span class="lg-red"></span> 빨간점 · <span class="lg-blue"></span> 이동';
 
     var pts = (day && day.points) || [];
     var stays = (day && day.stays) || [];
-    // 시간순: 이동 구간 + 대기 카드
-    var items = [];
-    if (pts.length || stays.length) {
-      var cursor = pts.length ? pts[0][2] : stays[0].start;
-      for (var s = 0; s < stays.length; s++) {
-        var stv = stays[s];
-        if (stv.start > cursor) items.push({ type: "move", start: cursor, end: stv.start });
-        items.push({ type: "stay", start: stv.start, end: stv.end, lat: stv.lat, lng: stv.lng });
-        cursor = stv.end;
-      }
-      var lastTs = pts.length ? pts[pts.length - 1][2] : 0;
-      if (lastTs > cursor) items.push({ type: "move", start: cursor, end: lastTs });
-    }
+    var items = tlBuildItems(day, dwellMin);
+    KM.items = items;
 
     var totalDist = 0, driveMs = 0, dwellMs = 0, redCount = 0;
     for (var p = 1; p < pts.length; p++) {
@@ -787,29 +904,29 @@ button{font-family:inherit;cursor:pointer;}
     var out = "";
     for (var k = 0; k < items.length; k++) {
       var it = items[k];
+      var focusCls = (st.tlFocus === k) ? " focused" : "";
       if (it.type === "stay") {
-        var mins = Math.max(1, Math.round((it.end - it.start) / 60000));
-        dwellMs = dwellMs; // already summed
-        var isRed = mins >= 3;
+        var mins = it.mins;
+        var isRed = it.red;
         if (isRed) redCount++;
         var dotCls = isRed ? "dot-red" : "dot-amber";
         var cardCls = isRed ? "tl-card stay-red" : "tl-card";
-        out += '<div class="tl-item"><div class="tl-rail"><span class="dot ' + dotCls + '"></span></div>' +
+        out += '<div class="tl-item' + focusCls + '" data-idx="' + k + '" onclick="RH.focusItem(' + k + ')">' +
+          '<div class="tl-rail"><span class="dot ' + dotCls + '"></span></div>' +
           '<div class="' + cardCls + '">' +
           '<div class="tl-top"><div class="tl-title' + (isRed ? " red" : "") + '">' + (isRed ? "🔴 " : "🟠 ") + '대기 · ' + mins + '분</div>' +
           '<div class="tl-time">' + hm(it.start) + ' ~ ' + hm(it.end) + '</div></div>' +
-          '<div class="tl-meta">📍 ' + it.lat.toFixed(5) + ', ' + it.lng.toFixed(5) + '</div>' +
-          (isRed ? '<span class="tl-badge">3분 이상 대기 · 빨간점</span>' : '<span class="tl-badge" style="background:rgba(245,158,11,.2);color:#FCD34D">3분 미만 대기</span>') +
+          '<div class="tl-meta">📍 <span class="tl-addr loading" id="tlAddr-' + k + '">' + it.lat.toFixed(5) + ', ' + it.lng.toFixed(5) + '</span></div>' +
+          (isRed
+            ? '<span class="tl-badge">' + dwellMin + '분 이상 대기 · 빨간점</span>'
+            : '<span class="tl-badge" style="background:rgba(245,158,11,.2);color:#FCD34D">' + dwellMin + '분 미만 대기</span>') +
           '</div></div>';
       } else {
-        var dm = 0;
-        for (var t = 1; t < pts.length; t++) {
-          if (pts[t][2] >= it.start && pts[t][2] <= it.end) dm += haversine(pts[t - 1][0], pts[t - 1][1], pts[t][0], pts[t][1]);
-        }
-        out += '<div class="tl-item"><div class="tl-rail"><span class="dot dot-blue"></span></div>' +
+        out += '<div class="tl-item' + focusCls + '" data-idx="' + k + '" onclick="RH.focusItem(' + k + ')">' +
+          '<div class="tl-rail"><span class="dot dot-blue"></span></div>' +
           '<div class="tl-card">' +
           '<div class="tl-top"><div class="tl-title">🛵 이동</div><div class="tl-time">' + hm(it.start) + ' ~ ' + hm(it.end) + '</div></div>' +
-          '<div class="tl-meta">' + durTxt(it.end - it.start) + ' · ' + (dm / 1000).toFixed(1) + 'km</div>' +
+          '<div class="tl-meta">' + durTxt(it.end - it.start) + ' · ' + (it.distM / 1000).toFixed(1) + 'km</div>' +
           '</div></div>';
       }
     }
@@ -821,9 +938,17 @@ button{font-family:inherit;cursor:pointer;}
     $("tlDrive").textContent = durTxt(driveMs);
     $("tlDwell").textContent = durTxt(dwellMs);
     $("tlRedCount").textContent = redCount + "회";
+
+    resolveListAddresses(items);
+    if (isTimelineVisible()) {
+      if (KM.map) drawTimelineMap(refit !== false);
+      else ensureTimelineMap();
+    }
   }
   function loadDay(key) {
+    var changed = st.tlDate !== key;
     st.tlDate = key;
+    if (changed) st.tlFocus = -1;
     var a = A();
     if (a && a.timeline) {
       try {
@@ -831,7 +956,381 @@ button{font-family:inherit;cursor:pointer;}
         if (res) { st.day = JSON.parse(res); }
       } catch (e) {}
     }
-    renderTimeline();
+    renderTimeline(true);
+  }
+
+  // ---------------------------------------------------------------- timeline map (v0.3.5)
+  // 카카오맵 JS SDK v2 — 라이더 단속카메라 앱 ID 1721310, 도메인 제한 공개 JS 키.
+  // shell.html 은 MainActivity 가 loadDataWithBaseURL("https://appassets.androidplatform.net/", …) 로 올리므로
+  // MapActivity 와 같은 Origin/Referer 로 SDK·타일·역지오코딩이 동작한다. services 라이브러리를 함께 받는다.
+  var KAKAO_JS_KEY = "72bec22dfc7b6d4d2264923717c1a153";
+  var KAKAO_SDK_URL = "https://dapi.kakao.com/v2/maps/sdk.js?appkey=" + KAKAO_JS_KEY + "&autoload=false&libraries=services";
+  var TL_DEFAULT = { lat: 37.493231, lng: 127.090016 };
+  var KM = {
+    attempts: 0, maxAttempts: 2, loading: false, sdkReady: false, failed: false,
+    waitCbs: [], waitSdk: [], timer: null, attemptId: 0,
+    map: null, geocoder: null, overlays: [], polylines: [], stayMk: {}, miniPts: [],
+    focusLine: null, info: null, items: [],
+    geoMem: {}, geoPending: {}, geoLoaded: false, geoSaveTimer: null
+  };
+
+  function LL(lat, lng) { return new kakao.maps.LatLng(lat, lng); }
+  function showMapMsg(t) { var e = $("tlMapMsg"); if (e) { e.textContent = t; e.style.display = "flex"; } }
+  function hideMapMsg() { var e = $("tlMapMsg"); if (e) e.style.display = "none"; }
+
+  function geoCachLoad() {
+    if (KM.geoLoaded) return;
+    KM.geoLoaded = true;
+    try {
+      var raw = localStorage.getItem("rh_geo_v1");
+      if (raw) {
+        var o = JSON.parse(raw);
+        if (o && typeof o === "object") {
+          for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k) && typeof o[k] === "string") KM.geoMem[k] = o[k];
+        }
+      }
+    } catch (e) {}
+  }
+  function geoCachSave() {
+    if (KM.geoSaveTimer) return;
+    KM.geoSaveTimer = setTimeout(function () {
+      KM.geoSaveTimer = null;
+      try {
+        var keys = Object.keys(KM.geoMem);
+        if (keys.length > 400) {
+          var trimmed = {};
+          for (var i = keys.length - 400; i < keys.length; i++) trimmed[keys[i]] = KM.geoMem[keys[i]];
+          KM.geoMem = trimmed;
+        }
+        localStorage.setItem("rh_geo_v1", JSON.stringify(KM.geoMem));
+      } catch (e) {}
+    }, 500);
+  }
+  function addrKey(lat, lng) { return lat.toFixed(4) + "," + lng.toFixed(4); }
+  function shortAddr(s) {
+    s = String(s || "").trim();
+    s = s.replace(/^(서울특별시|서울|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|세종특별자치시|경기도|강원특별자치도|충청북도|충청남도|전북특별자치도|전라남도|경상북도|경상남도|제주특별자치도)\s+/, "");
+    return s;
+  }
+  // 좌표 → 한국어 주소(도로명 우선, 없으면 지번 → 행정동). 같은 좌표는 메모리/localStorage 캐시로 중복 요청을 줄인다.
+  function resolveAddress(lat, lng, cb) {
+    geoCachLoad();
+    var k = addrKey(lat, lng);
+    if (KM.geoMem[k]) { cb(KM.geoMem[k]); return; }
+    if (!KM.sdkReady || typeof kakao === "undefined" || !kakao.maps || !kakao.maps.services) {
+      if (KM.failed) { cb(null); return; }
+      KM.waitSdk.push(function () { resolveAddress(lat, lng, cb); });
+      return;
+    }
+    if (KM.geoPending[k]) { KM.geoPending[k].push(cb); return; }
+    KM.geoPending[k] = [cb];
+    function finish(label) {
+      var q = KM.geoPending[k] || [];
+      delete KM.geoPending[k];
+      if (label) { KM.geoMem[k] = label; geoCachSave(); }
+      for (var i = 0; i < q.length; i++) { try { q[i](label || null); } catch (e) {} }
+    }
+    try {
+      if (!KM.geocoder) KM.geocoder = new kakao.maps.services.Geocoder();
+      KM.geocoder.coord2Address(lng, lat, function (result, status) {
+        var label = null;
+        try {
+          if (status === kakao.maps.services.Status.OK && result && result.length) {
+            var r = result[0];
+            if (r.roadAddress && r.roadAddress.address_name) label = shortAddr(r.roadAddress.address_name);
+            else if (r.address && r.address.address_name) label = shortAddr(r.address.address_name);
+          }
+        } catch (e) {}
+        if (label) { finish(label); return; }
+        // 폴백: 행정동/법정동 지역명 (예: "송파구 삼전동")
+        try {
+          KM.geocoder.coord2RegionCode(lng, lat, function (res2, status2) {
+            var l2 = null;
+            try {
+              if (status2 === kakao.maps.services.Status.OK && res2 && res2.length) {
+                var h = null;
+                for (var i = 0; i < res2.length; i++) if (res2[i].region_type === "H") { h = res2[i]; break; }
+                if (!h) h = res2[0];
+                l2 = ((h.region_2depth_name || "") + " " + (h.region_3depth_name || "")).trim();
+              }
+            } catch (e) {}
+            finish(l2);
+          });
+        } catch (e2) { finish(null); }
+      });
+    } catch (e) { finish(null); }
+  }
+
+  function kakaoFlush(ok) {
+    var list = KM.waitCbs; KM.waitCbs = [];
+    for (var i = 0; i < list.length; i++) { try { list[i](ok); } catch (e) {} }
+    if (ok) {
+      var w = KM.waitSdk; KM.waitSdk = [];
+      for (var j = 0; j < w.length; j++) { try { w[j](); } catch (e) {} }
+    }
+  }
+  function kakaoFail() {
+    if (KM.failed) return;
+    KM.failed = true;
+    KM.loading = false;
+    try { clearTimeout(KM.timer); } catch (e) {}
+    showMapMsg("카카오맵을 불러오지 못했어요 · 인터넷 연결을 확인해 주세요 (목록은 그대로 볼 수 있어요)");
+    kakaoFlush(false);
+  }
+  function kakaoStart() {
+    if (KM.sdkReady || KM.loading || KM.failed) return;
+    if (KM.attempts >= KM.maxAttempts) { kakaoFail(); return; }
+    KM.attempts++;
+    KM.loading = true;
+    KM.attemptId++;
+    var myId = KM.attemptId, settled = false;
+    function finishOk() {
+      if (settled || myId !== KM.attemptId) return;
+      settled = true;
+      try { clearTimeout(KM.timer); } catch (e) {}
+      KM.loading = false;
+      KM.sdkReady = !!(window.kakao && kakao.maps);
+      kakaoFlush(true);
+    }
+    function finishFail() {
+      if (settled || myId !== KM.attemptId) return;
+      settled = true;
+      try { clearTimeout(KM.timer); } catch (e) {}
+      KM.loading = false;
+      if (KM.attempts < KM.maxAttempts) setTimeout(kakaoStart, 1500);
+      else kakaoFail();
+    }
+    function requestLoad() {
+      try { clearTimeout(KM.timer); } catch (e) {}
+      KM.timer = setTimeout(finishFail, 12000);
+      try { kakao.maps.load(function () { finishOk(); }); } catch (e) { finishFail(); }
+    }
+    if (window.kakao && kakao.maps && kakao.maps.load) { requestLoad(); return; }
+    try {
+      var sc = document.createElement("script");
+      sc.type = "text/javascript";
+      sc.async = true;
+      sc.src = KAKAO_SDK_URL;
+      sc.onload = function () {
+        if (window.kakao && kakao.maps && kakao.maps.load) requestLoad(); else finishFail();
+      };
+      sc.onerror = finishFail;
+      document.head.appendChild(sc);
+    } catch (e) { finishFail(); }
+  }
+  function ensureKakao(cb) {
+    if (KM.sdkReady) { cb(true); return; }
+    if (KM.failed) { cb(false); return; }
+    KM.waitCbs.push(cb);
+    if (!KM.loading) kakaoStart();
+  }
+
+  function clearMapOverlays() {
+    var i;
+    for (i = 0; i < KM.overlays.length; i++) { try { KM.overlays[i].setMap(null); } catch (e) {} }
+    for (i = 0; i < KM.polylines.length; i++) { try { KM.polylines[i].setMap(null); } catch (e) {} }
+    KM.overlays = []; KM.polylines = []; KM.stayMk = {}; KM.miniPts = [];
+    KM.focusLine = null; KM.info = null;
+  }
+  function clearMapFocus() {
+    for (var k in KM.stayMk) {
+      if (Object.prototype.hasOwnProperty.call(KM.stayMk, k) && KM.stayMk[k] && KM.stayMk[k].classList) KM.stayMk[k].classList.remove("focus");
+    }
+    if (KM.focusLine) { try { KM.focusLine.setMap(null); } catch (e) {} KM.focusLine = null; }
+    if (KM.info) { try { KM.info.setMap(null); } catch (e) {} KM.info = null; }
+  }
+  function fitLatLngs(latlngs, padPct) {
+    if (!KM.map || !latlngs || !latlngs.length) return;
+    var minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+    for (var i = 0; i < latlngs.length; i++) {
+      var la = latlngs[i].getLat(), lo = latlngs[i].getLng();
+      if (la < minLat) minLat = la;
+      if (la > maxLat) maxLat = la;
+      if (lo < minLng) minLng = lo;
+      if (lo > maxLng) maxLng = lo;
+    }
+    var dLat = maxLat - minLat, dLng = maxLng - minLng;
+    if (dLat < 0.00025 && dLng < 0.00025) {
+      try { if (KM.map.getLevel() > 4) KM.map.setLevel(4, { animate: true }); } catch (e) {}
+      KM.map.panTo(latlngs[0]);
+      return;
+    }
+    var p = (padPct || 16) / 100;
+    var mLat = Math.max(dLat * p, 0.0006), mLng = Math.max(dLng * p, 0.0006);
+    try {
+      var b = new kakao.maps.LatLngBounds(LL(minLat - mLat, minLng - mLng), LL(maxLat + mLat, maxLng + mLng));
+      KM.map.setBounds(b);
+    } catch (e) {
+      KM.map.panTo(latlngs[0]);
+    }
+  }
+  function fitMapAll() {
+    if (!KM.map) return;
+    var pts = (st.day && st.day.points) || [];
+    var arr = [];
+    for (var i = 0; i < pts.length; i++) arr.push(LL(pts[i][0], pts[i][1]));
+    var items = KM.items || [];
+    for (var k = 0; k < items.length; k++) if (items[k].type === "stay") arr.push(LL(items[k].lat, items[k].lng));
+    if (!arr.length) {
+      try { KM.map.setLevel(5); } catch (e) {}
+      KM.map.setCenter(LL(TL_DEFAULT.lat, TL_DEFAULT.lng));
+      return;
+    }
+    fitLatLngs(arr, 18);
+  }
+  function addMoveMini(pos, label, stayPts) {
+    var la = pos.getLat(), lo = pos.getLng();
+    for (var s = 0; s < stayPts.length; s++) {
+      if (haversine(la, lo, stayPts[s].lat, stayPts[s].lng) < 18) return;
+    }
+    for (var m = 0; m < KM.miniPts.length; m++) {
+      if (haversine(la, lo, KM.miniPts[m][0], KM.miniPts[m][1]) < 12) return;
+    }
+    KM.miniPts.push([la, lo]);
+    var node = document.createElement("div");
+    node.className = "tlmv";
+    node.innerHTML = '<span class="td"></span>' + (label ? '<i>' + esc(label) + '</i>' : '');
+    KM.overlays.push(new kakao.maps.CustomOverlay({ map: KM.map, position: pos, content: node, xAnchor: 0.5, yAnchor: 0.5, zIndex: 20, clickable: false }));
+  }
+  function addInfoOverlay(pos, title, sub, upPx) {
+    if (KM.info) { try { KM.info.setMap(null); } catch (e) {} }
+    var wrap = document.createElement("div");
+    wrap.style.paddingBottom = (upPx || 36) + "px";
+    wrap.innerHTML = '<div class="tl-info"><b>' + esc(title) + '</b>' + (sub ? '<span>' + esc(sub) + '</span>' : '') + '</div>';
+    KM.info = new kakao.maps.CustomOverlay({ map: KM.map, position: pos, content: wrap, xAnchor: 0.5, yAnchor: 1, zIndex: 100, clickable: false });
+    KM.overlays.push(KM.info);
+  }
+
+  function drawTimelineMap(fit) {
+    if (!KM.map || typeof kakao === "undefined" || !kakao.maps) return;
+    clearMapOverlays();
+    var day = st.day || {};
+    var pts = day.points || [];
+    var items = KM.items || [];
+    var dayKey = day.date || st.tlDate || "";
+    var i;
+
+    // 1) 오늘의 실제 GPS 이동 경로 (GpsJumpFilter 를 통과해 저장된 track_points)
+    if (pts.length >= 2) {
+      var path = [];
+      for (i = 0; i < pts.length; i++) path.push(LL(pts[i][0], pts[i][1]));
+      try {
+        KM.polylines.push(new kakao.maps.Polyline({ map: KM.map, path: path, strokeWeight: 9, strokeColor: "#3B82F6", strokeOpacity: 0.24, strokeStyle: "solid", zIndex: 1 }));
+        KM.polylines.push(new kakao.maps.Polyline({ map: KM.map, path: path, strokeWeight: 4.5, strokeColor: "#38BDF8", strokeOpacity: 0.95, strokeStyle: "solid", zIndex: 2 }));
+      } catch (e) {}
+    }
+
+    // 2) 대기 마커 — 선택 기준(dwellMin) 이상이면 🔴 빨간점(번호 + 분 배지), 미만이면 앰버 점
+    var stayPts = [];
+    for (i = 0; i < items.length; i++) if (items[i].type === "stay") stayPts.push(items[i]);
+    var firstMove = -1, lastMove = -1;
+    for (i = 0; i < items.length; i++) if (items[i].type === "move") { if (firstMove < 0) firstMove = i; lastMove = i; }
+
+    var redNo = 0;
+    for (i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (it.type === "stay") {
+        var node = document.createElement("div");
+        node.setAttribute("data-tlidx", String(i));
+        if (it.red) {
+          redNo++;
+          node.className = "tlmk red";
+          node.innerHTML = '<span class="tn">' + redNo + '</span><span class="tm">' + it.mins + '분</span>';
+        } else {
+          node.className = "tlmk amber";
+          node.innerHTML = '<span class="td"></span><span class="tm">' + it.mins + '분</span>';
+        }
+        (function (idx) { node.onclick = function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); RH.focusItem(idx); }; })(i);
+        KM.overlays.push(new kakao.maps.CustomOverlay({ map: KM.map, position: LL(it.lat, it.lng), content: node, xAnchor: 0.5, yAnchor: 0.5, zIndex: 60, clickable: true }));
+        KM.stayMk[i] = node;
+      } else if (it.type === "move") {
+        var isFirst = (i === firstMove), isLast = (i === lastMove);
+        addMoveMini(LL(it.fromLat, it.fromLng), isFirst ? "출발" : "", stayPts);
+        addMoveMini(LL(it.toLat, it.toLng), isLast ? (dayKey === st.today ? "현재" : "도착") : "", stayPts);
+      }
+    }
+
+    var note = $("tlMapNote");
+    if (note) {
+      if (pts.length + stayPts.length === 0) { note.textContent = "이 날은 기록이 없어요 · 송파 기본 위치"; note.style.display = "block"; }
+      else note.style.display = "none";
+    }
+    if (fit) fitMapAll();
+    if (st.tlFocus >= 0 && KM.items[st.tlFocus]) applyMapFocus(st.tlFocus);
+  }
+
+  function applyMapFocus(idx) {
+    if (!KM.map) return;
+    clearMapFocus();
+    var it = KM.items[idx];
+    if (!it) return;
+    var pts = (st.day && st.day.points) || [];
+    if (it.type === "stay") {
+      try { if (KM.map.getLevel() > 4) KM.map.setLevel(4, { animate: true }); } catch (e) {}
+      KM.map.panTo(LL(it.lat, it.lng));
+      if (KM.stayMk[idx]) KM.stayMk[idx].classList.add("focus");
+      var addrEl = $("tlAddr-" + idx);
+      var addr = (addrEl && addrEl.textContent && addrEl.textContent.indexOf(",") < 0) ? addrEl.textContent : "";
+      addInfoOverlay(LL(it.lat, it.lng), (it.red ? "🔴" : "🟠") + " 대기 " + it.mins + "분", hm(it.start) + " ~ " + hm(it.end) + (addr ? " · " + addr : ""), 42);
+    } else {
+      var path = [];
+      if (it.p0 >= 0 && it.p1 >= it.p0 && pts.length) {
+        var from = Math.max(0, it.p0 - 1);
+        for (var p = from; p <= it.p1; p++) path.push(LL(pts[p][0], pts[p][1]));
+      }
+      if (path.length < 2 && (it.fromLat || it.toLat)) path = [LL(it.fromLat, it.fromLng), LL(it.toLat, it.toLng)];
+      if (path.length >= 2) {
+        KM.focusLine = new kakao.maps.Polyline({ map: KM.map, path: path, strokeWeight: 7, strokeColor: "#F59E0B", strokeOpacity: 0.95, strokeStyle: "solid", zIndex: 30 });
+        KM.polylines.push(KM.focusLine);
+        fitLatLngs(path, 22);
+      }
+      var mid = path.length ? path[Math.floor(path.length / 2)] : LL(it.fromLat, it.fromLng);
+      addInfoOverlay(mid, "🛵 이동 " + durTxt(it.end - it.start), (it.distM / 1000).toFixed(1) + "km · " + hm(it.start) + " ~ " + hm(it.end), 22);
+    }
+  }
+
+  function resolveListAddresses(items) {
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].type !== "stay") continue;
+      (function (idx, lat, lng) {
+        resolveAddress(lat, lng, function (label) {
+          if (!label) return;
+          var el = $("tlAddr-" + idx);
+          if (el) {
+            el.textContent = label;
+            el.classList.remove("loading");
+            el.setAttribute("title", lat.toFixed(5) + ", " + lng.toFixed(5));
+          }
+          if (KM.info && st.tlFocus === idx) {
+            addInfoOverlay(LL(lat, lng), (items[idx].red ? "🔴" : "🟠") + " 대기 " + items[idx].mins + "분", hm(items[idx].start) + " ~ " + hm(items[idx].end) + " · " + label, 42);
+          }
+        });
+      })(i, items[i].lat, items[i].lng);
+    }
+  }
+
+  function ensureTimelineMap() {
+    if (KM.failed) { showMapMsg("카카오맵을 불러오지 못했어요 · 인터넷 연결을 확인해 주세요 (목록은 그대로 볼 수 있어요)"); return; }
+    if (KM.map) {
+      try { KM.map.relayout(); } catch (e) {}
+      drawTimelineMap(true);
+      return;
+    }
+    showMapMsg("지도 불러오는 중…");
+    ensureKakao(function (ok) {
+      if (!ok) { showMapMsg("카카오맵을 불러오지 못했어요 · 인터넷 연결을 확인해 주세요 (목록은 그대로 볼 수 있어요)"); return; }
+      if (KM.map) { drawTimelineMap(true); return; }
+      try {
+        var el = $("tlMap");
+        if (!el) return;
+        KM.map = new kakao.maps.Map(el, { center: LL(TL_DEFAULT.lat, TL_DEFAULT.lng), level: 5 });
+        hideMapMsg();
+        drawTimelineMap(true);
+      } catch (e) {
+        KM.map = null;
+        showMapMsg("지도를 그리지 못했어요 · 목록은 그대로 볼 수 있어요");
+      }
+    });
   }
 
   // ---------------------------------------------------------------- settlement
@@ -901,7 +1400,7 @@ button{font-family:inherit;cursor:pointer;}
     st.tab = tab;
     var tabs = document.querySelectorAll(".tab");
     for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle("active", tabs[i].id === "tab-" + tab);
-    if (tab === "timeline") loadDay(st.tlDate || st.today || todayKey());
+    if (tab === "timeline") { try { if (KM.map) KM.map.relayout(); } catch (e) {} loadDay(st.tlDate || st.today || todayKey()); }
     if (tab === "settlement") renderSettlement();
     window.scrollTo(0, 0);
   }
@@ -924,7 +1423,12 @@ button{font-family:inherit;cursor:pointer;}
       renderLocation();
       drawRadar();
     },
-    onTimeline: function (day) { st.day = day; renderTimeline(); },
+    onTimeline: function (day) {
+      if (!day) return;
+      // 다른 날짜 데이터가 현재 보고 있는 날짜를 덮지 않게 (예: 이전 날짜를 보는 중 resume 푸시)
+      if (st.tlDate && day.date && day.date !== st.tlDate) return;
+      st.day = day; renderTimeline(true);
+    },
     onSettlement: function (arr) {
       if (typeof arr === "string") { try { arr = JSON.parse(arr); } catch (e) { arr = []; } }
       st.settlement = arr || [];
@@ -994,10 +1498,30 @@ button{font-family:inherit;cursor:pointer;}
       renderTimeline();
     },
     setDwell: function (m) {
-      st.timelinePrefs.dwellMin = m;
+      st.timelinePrefs.dwellMin = Number(m);
       var a = A();
-      if (a && a.setDwellMin) a.setDwellMin(m);
-      renderTimeline();
+      if (a && a.setDwellMin) a.setDwellMin(Number(m));
+      st.tlFocus = -1;
+      // 현재 지도 시야는 유지한 채 빨간점·요약 카드·안내 문구·리스트를 즉시 같이 갱신
+      renderTimeline(false);
+    },
+    focusItem: function (idx) {
+      idx = Number(idx);
+      var items = KM.items || [];
+      if (!(idx >= 0 && idx < items.length)) return;
+      st.tlFocus = idx;
+      var cards = document.querySelectorAll("#tlList .tl-item");
+      for (var i = 0; i < cards.length; i++) {
+        cards[i].classList.toggle("focused", Number(cards[i].getAttribute("data-idx")) === idx);
+      }
+      if (KM.map) applyMapFocus(idx);
+      else if (!KM.failed) ensureTimelineMap();
+    },
+    mapFitAll: function () {
+      st.tlFocus = -1;
+      var cards = document.querySelectorAll("#tlList .tl-item");
+      for (var i = 0; i < cards.length; i++) cards[i].classList.remove("focused");
+      if (KM.map) { clearMapFocus(); fitMapAll(); }
     },
     // ---- settlement modal
     openAdd: function () {
@@ -1091,6 +1615,12 @@ button{font-family:inherit;cursor:pointer;}
     if (!st.tlDate) st.tlDate = st.today;
     if (st.day && st.day.date) st.tlDate = st.day.date;
     renderAll();
+    if (st.tab && st.tab !== "weather") {
+      var tabs0 = document.querySelectorAll(".tab");
+      for (var ti = 0; ti < tabs0.length; ti++) tabs0[ti].classList.toggle("active", tabs0[ti].id === "tab-" + st.tab);
+      if (st.tab === "timeline") { loadDay(st.tlDate); window.scrollTo(0, 0); }
+      else if (st.tab === "settlement") renderSettlement();
+    }
     var a = A();
     if (a) {
       try { a.ready(); } catch (e) {}
