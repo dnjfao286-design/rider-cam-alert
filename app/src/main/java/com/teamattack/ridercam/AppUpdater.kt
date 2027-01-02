@@ -132,7 +132,11 @@ object UpdaterCore {
      *    그것도 없으면 html_url 로 폴백한다.
      */
     fun parseRelease(json: String): LatestRelease? {
-        val root = MiniJson.parse(json) as? Map<*, *> ?: return null
+        val root = try {
+            MiniJson.parse(json) as? Map<*, *>
+        } catch (_: Exception) {
+            null
+        } ?: return null
         if (root["draft"] == true) return null
         if (root["prerelease"] == true) return null
         val tag = (root["tag_name"] as? String)?.trim().orEmpty()
