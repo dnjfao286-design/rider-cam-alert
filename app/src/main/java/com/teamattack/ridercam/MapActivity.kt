@@ -536,7 +536,7 @@ class MapActivity : Activity() {
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
             c.setRequestProperty("Accept", "application/json")
-            c.setRequestProperty("User-Agent", "rider-cam-alert/0.3.6 (Android; repair-shop layer)")
+            c.setRequestProperty("User-Agent", "rider-cam-alert/0.3.7 (Android; repair-shop layer)")
             val body = "data=" + URLEncoder.encode(query, "UTF-8")
             c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = c.responseCode
@@ -702,7 +702,9 @@ class MapActivity : Activity() {
 
     private fun sharedJson(): String {
         val arr = JSONArray()
-        for (c in SharedCamStore.cams) {
+        // v0.3.7 — 내 기기에서 숨긴 공유 카메라는 지도에 보내지 않는다(서버·다른 사람에게는 그대로).
+        val hidden = Prefs.hiddenSharedIds(applicationContext)
+        for (c in SharedVisibility.visible(SharedCamStore.cams, hidden)) {
             val o = JSONObject()
             o.put("i", c.id)
             o.put("a", c.lat)
@@ -933,6 +935,22 @@ class MapActivity : Activity() {
                 confirmDeleteShared(id)
             }
         }
+
+        /** v0.3.7 — 공유 카메라 팝업 [🙈 숨김]: 내 기기 지도·알림에서만 즉시 제외한다(서버는 건드리지 않는다). */
+        @JavascriptInterface
+        fun hide(id: String) {
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                val cam = SharedCamStore.cams.firstOrNull { it.id == id }
+                if (cam == null) {
+                    Toast.makeText(this@MapActivity, "카메라 정보를 찾을 수 없어요. 새로고침 후 다시 시도해 주세요", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                SharedCamStore.hide(applicationContext, id)
+                pushSharedToMap()
+                Toast.makeText(this@MapActivity, "내 지도·알림에서만 숨긴 카메라예요 · ⚙ 설정에서 다시 볼 수 있어요", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun headingDesc(h: Int?): String {
@@ -1091,9 +1109,15 @@ class MapActivity : Activity() {
     }
 
     private fun confirmDeleteShared(id: String) {
+        val cam = SharedCamStore.cams.firstOrNull { it.id == id }
+        val msg = if (cam?.replacesBuiltinKey != null) {
+            "이 공유 카메라를 공용 목록에서 삭제할까요?\n지금 모두의 지도와 알림에서 사라지고, 기존 내장 카메라가 원래대로 돌아와요."
+        } else {
+            "이 공유 카메라를 공용 목록에서 삭제할까요?\n지금 모두의 지도와 알림에서 사라져요."
+        }
         AlertDialog.Builder(this)
-            .setTitle("🗑 후면 공유 카메라 삭제")
-            .setMessage("이 공유 카메라를 삭제할까요? 지금 모두의 지도와 알림에서 사라져요.")
+            .setTitle("🗑 공유 카메라 공용 삭제")
+            .setMessage(msg)
             .setNegativeButton("취소", null)
             .setPositiveButton("삭제") { _, _ -> doDeleteShared(id) }
             .show()

@@ -32,7 +32,7 @@ import java.util.Locale
  * v0.2.5 — 모든 설정·기능을 한 화면에 모은 통합 설정 화면.
  *  1) 알림 설정 (거리 슬라이더 20~200m · 음성 볼륨 · 소리 테스트)
  *  2) 지도 & 부가 기능 (🔧 수리점 레이어 · ↻ 공유 카메라 지금 동기화 · 제보 후면카메라 알림)
- *  3) 후면카메라 제보 (제보 · 일괄 업로드 · JSON 내보내기)
+ *  3) 후면카메라 제보 (지도 핀 선택기로 위치·방향을 찍어 바로 공유 업로드 — v0.3.7에서 옛 로컬 대기열 UI 삭제)
  *  4) 날씨·통제 알림 (비·눈·도로통제 알림 · 날씨 화면 보기)
  *  5) 시스템 권한 & 상태 (위치·알림 권한 · 배터리 최적화 예외 · 상세 타임라인 · 앱 버전)
  * 홈(MainActivity)과 지도(MapActivity)의 ⚙ 버튼에서 연다.
@@ -43,10 +43,10 @@ class SettingsActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var distanceLabel: TextView
     private lateinit var volumeLabel: TextView
     private lateinit var syncStatus: TextView
-    private lateinit var reportStatus: TextView
     private lateinit var permStatus: TextView
     private lateinit var dataStatus: TextView
     private var updateStatus: TextView? = null
+    private var hiddenBox: LinearLayout? = null
 
     private var testTts: TextToSpeech? = null
     private var testReady = false
@@ -74,8 +74,8 @@ class SettingsActivity : Activity(), TextToSpeech.OnInitListener {
             runOnUiThread {
                 if (!isFinishing) {
                     updateSyncStatus()
-                    updateReportStatus()
                     updateDataStatus()
+                    refreshHiddenCams()
                 }
             }
         }.start()
@@ -85,6 +85,7 @@ class SettingsActivity : Activity(), TextToSpeech.OnInitListener {
                     if (!isFinishing) {
                         updateSyncStatus()
                         updateDataStatus()
+                        refreshHiddenCams()
                     }
                 }
             }
@@ -97,8 +98,8 @@ class SettingsActivity : Activity(), TextToSpeech.OnInitListener {
         // v0.3.6 — “알 수 없는 앱 설치 허용” 설정에서 돌아오면 업데이트 설치 계속
         AppUpdater.resumePendingInstall(this)
         updatePermStatus()
-        updateReportStatus()
         updateDataStatus()
+        refreshHiddenCams()
     }
 
     override fun onDestroy() {
@@ -327,6 +328,7 @@ class SettingsActivity : Activity(), TextToSpeech.OnInitListener {
                         else -> syncStatus.text = "이미 동기화 중이에요 — 잠시 후 다시 눌러 주세요"
                     }
                     updateDataStatus()
+                    refreshHiddenCams()
                 }
             }
         }
@@ -339,35 +341,25 @@ class SettingsActivity : Activity(), TextToSpeech.OnInitListener {
         repRearSwitch.setOnCheckedChangeListener { _, on -> Prefs.setReportsRearOn(this, on) }
         add(c2, repRearSwitch, topMargin = 10)
 
-        // ── 3. 후면카메라 제보
+        // v0.3.7 — 숨긴 공유 카메라가 있을 때만 보이는 '숨긴 카메라 관리(복원)' 목록
+        hiddenBox = LinearLayout(this)
+        hiddenBox!!.orientation = LinearLayout.VERTICAL
+        hiddenBox!!.visibility = View.GONE
+        add(c2, hiddenBox!!, topMargin = 12)
+
+        // ── 3. 후면카메라 제보 (v0.3.7 — 옛 로컬 대기열 칸 삭제: 대기 건수·일괄 업로드·JSON 내보내기 제거)
         val c3 = addCard("후면카메라 제보")
         val repBtn = button("📍 후면카메라 제보", Color.parseColor("#F57C00"), Color.WHITE)
         add(c3, repBtn, height = 48)
         repBtn.setOnClickListener { showReportDialog() }
-        reportStatus = label("대기 0건 · 업로드 0건 · 예상 보상 0일권", 13f, true, Color.parseColor("#E65100"))
-        add(c3, reportStatus, topMargin = 8)
-
-        val repRow = LinearLayout(this)
-        repRow.orientation = LinearLayout.HORIZONTAL
-        val upBtn = button("⬆ 지금 일괄 업로드", Color.parseColor("#EF6C00"), Color.WHITE)
-        upBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-        repRow.addView(upBtn, LinearLayout.LayoutParams(0, dp(44), 1f))
-        val exBtn = button("📤 내보내기(JSON)", Color.parseColor("#E3E6EB"), Color.parseColor("#1A1A1A"))
-        exBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-        val lpEx = LinearLayout.LayoutParams(0, dp(44), 1f)
-        lpEx.leftMargin = dp(8)
-        repRow.addView(exBtn, lpEx)
-        add(c3, repRow, topMargin = 10)
-        upBtn.setOnClickListener { doUpload() }
-        exBtn.setOnClickListener { exportReports() }
 
         add(
             c3,
             label(
-                "· 지금은 소수 인원이 같이 쓰는 단계라, 위치·방향을 찍어 저장하면 바로 모두에게 공유돼요\n" +
+                "· 위치·방향을 찍어 저장하면 바로 모두에게 공유돼요\n" +
                     "· 지도 왼쪽 아래 🚨 제보 버튼으로도 바로 제보할 수 있어요 (사고·위험 제보 포함)\n" +
                     "· 핀 선택기에서 위치를 찍으면 위도·경도 대신 주소로 보여요\n" +
-                    "· 같은 지점 다수 제보 시 전체 반영 · 5건 이상 쌓이면 자동 업로드 대기 · 내 제보는 지도에 노란핀으로 표시",
+                    "· 같은 지점 다수 제보 시 전체 반영 · 내 제보는 지도에 노란핀으로 표시",
                 11f, false, Color.parseColor("#777777")
             ),
             topMargin = 8
@@ -443,27 +435,71 @@ class SettingsActivity : Activity(), TextToSpeech.OnInitListener {
             }
             "앱 버전 v$name (versionCode $code)"
         } catch (_: Exception) {
-            "앱 버전 v0.3.6 (versionCode 15)"
+            "앱 버전 v0.3.7 (versionCode 16)"
         }
     }
 
     private fun updateSyncStatus() {
-        val n = SharedCamStore.cams.size
+        val n = SharedVisibility.visible(SharedCamStore.cams, Prefs.hiddenSharedIds(this)).size
         syncStatus.text = if (n > 0) "공유 카메라 ${n}대 · 지도 열면 30초마다 자동 새로고침" else "저장된 공유 카메라 없음 (↻ 로 지금 동기화)"
     }
 
     private fun updateDataStatus() {
         val rear = CameraStore.rearCount
-        val shared = SharedCamStore.cams.size
+        val hidden = Prefs.hiddenSharedIds(this)
+        val shared = SharedVisibility.visible(SharedCamStore.cams, hidden).size
+        val hiddenN = SharedVisibility.hiddenCams(SharedCamStore.cams, hidden).size
         val rearText = if (rear > 0) "${rear}대" else "불러오는 중…"
-        dataStatus.text = "내장 후면 카메라 $rearText · 공유 카메라 ${shared}대"
+        dataStatus.text = "내장 후면 카메라 $rearText · 공유 카메라 ${shared}대" + (if (hiddenN > 0) " (숨김 ${hiddenN}대)" else "")
     }
 
-    private fun updateReportStatus() {
-        val pending = Reports.pendingCount(this)
-        val uploaded = Reports.uploadedCount(this)
-        val total = pending + uploaded
-        reportStatus.text = "대기 ${pending}건 · 업로드 ${uploaded}건 · 예상 보상 ${uploaded}일권 (총 제보 ${total}건)"
+    /** v0.3.7 — 숨긴 공유 카메라 관리(복원): 숨긴 게 있을 때만 카드를 보여주고, [다시 보기]로 내 지도·알림에 되돌린다. */
+    private fun refreshHiddenCams() {
+        val box = hiddenBox ?: return
+        box.removeAllViews()
+        val hiddenIds = Prefs.hiddenSharedIds(this)
+        val hidden = SharedVisibility.hiddenCams(SharedCamStore.cams, hiddenIds)
+        if (hidden.isEmpty()) {
+            box.visibility = View.GONE
+            return
+        }
+        box.visibility = View.VISIBLE
+        add(box, label("🙈 숨긴 공유 카메라 ${hidden.size}대 (내 지도·알림에서만 안 보임)", 13f, true, Color.parseColor("#455A64")))
+        add(box, label("다시 보기를 누르면 내 지도와 알림에 바로 보여요", 11f, false, Color.parseColor("#888888")), topMargin = 2)
+        for (cam in hidden) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            val parts = ArrayList<String>()
+            parts.add(if (cam.headingDeg == null) "양방향" else headingDesc(cam.headingDeg))
+            if (cam.memo.isNotBlank()) parts.add(cam.memo)
+            if (cam.reporter.isNotBlank()) parts.add(cam.reporter)
+            val desc = "📷 " + parts.joinToString(" · ")
+            val tv = label(desc, 12f, false, Color.parseColor("#444444"))
+            tv.maxLines = 2
+            row.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val showBtn = button("다시 보기", Color.parseColor("#1565C0"), Color.WHITE)
+            showBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            val lpBtn = LinearLayout.LayoutParams(dp(84), dp(38))
+            lpBtn.leftMargin = dp(8)
+            row.addView(showBtn, lpBtn)
+            showBtn.setOnClickListener {
+                SharedCamStore.unhide(applicationContext, cam.id)
+                refreshHiddenCams()
+                updateDataStatus()
+                updateSyncStatus()
+                Toast.makeText(this, "숨긴 공유 카메라를 다시 보이게 했어요", Toast.LENGTH_SHORT).show()
+            }
+            val lpRow = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lpRow.topMargin = dp(8)
+            box.addView(row, lpRow)
+        }
+    }
+
+    private fun headingDesc(h: Int?): String {
+        if (h == null) return "양방향"
+        val names = arrayOf("북", "북동", "동", "남동", "남", "남서", "서", "북서")
+        return "${h}° ${names[Math.round(h / 45.0).toInt() % 8]}"
     }
 
     private fun updatePermStatus() {
@@ -491,20 +527,6 @@ class SettingsActivity : Activity(), TextToSpeech.OnInitListener {
 
     // ---------------------------------------------------------------- 후면카메라 제보 (v0.2.0 기능 유지)
 
-    private fun currentLatLng(): Triple<Double, Double, Float>? {
-        val fix = AlertService.lastFix
-        if (fix != null) return Triple(fix.latitude, fix.longitude, if (fix.hasAccuracy()) fix.accuracy else 0f)
-        if (!hasFineLocation(this)) return null
-        return try {
-            val lm = getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
-            val loc = lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)
-                ?: lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
-            if (loc != null) Triple(loc.latitude, loc.longitude, if (loc.hasAccuracy()) loc.accuracy else 0f) else null
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     private fun showReportDialog() {
         // v0.3.6 — 위도·경도 숫자만 보여 주고 바로 저장하던 방식을 지도 핀 선택기로 바꿨다.
         //   지도에서 핀을 끌거나 탭/5m 버튼으로 위치를 맞추고(주소 표시) → 방향 찍기 → 바로 공유(rider_cam_shared) 등록.
@@ -514,38 +536,6 @@ class SettingsActivity : Activity(), TextToSpeech.OnInitListener {
             startActivity(i)
         } catch (_: Exception) {
             Toast.makeText(this, "지도를 열지 못했어요. 잠시 후 다시 시도해 주세요", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun doUpload() {
-        val pending = Reports.pendingCount(this)
-        if (pending == 0) {
-            Toast.makeText(this, "대기 중인 제보가 없어요", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val res = Reports.uploadPending(applicationContext)
-        if (res == null) {
-            Toast.makeText(this, "업로드 서버 준비 중 — 제보 ${pending}건은 로컬 대기열에 안전하게 저장돼 있어요. '내보내기(JSON)'로 백업·전송할 수 있어요", Toast.LENGTH_LONG).show()
-        } else {
-            Toast.makeText(this, res, Toast.LENGTH_SHORT).show()
-        }
-        updateReportStatus()
-    }
-
-    private fun exportReports() {
-        val json = Reports.exportJson(applicationContext)
-        if (Reports.pendingCount(this) + Reports.uploadedCount(this) == 0) {
-            Toast.makeText(this, "내보낼 제보가 없어요", Toast.LENGTH_SHORT).show()
-            return
-        }
-        try {
-            val i = Intent(Intent.ACTION_SEND)
-            i.type = "text/plain"
-            i.putExtra(Intent.EXTRA_SUBJECT, "rider_cam_reports.json")
-            i.putExtra(Intent.EXTRA_TEXT, json)
-            startActivity(Intent.createChooser(i, "제보 JSON 내보내기"))
-        } catch (_: Exception) {
-            Toast.makeText(this, "공유할 앱이 없어요", Toast.LENGTH_SHORT).show()
         }
     }
 

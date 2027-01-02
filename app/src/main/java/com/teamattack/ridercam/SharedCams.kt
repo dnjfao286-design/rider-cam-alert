@@ -181,6 +181,33 @@ object SharedCamApi {
 }
 
 /**
+ * v0.3.7 — 공유 카메라 로컬 숨김(내 기기에서만).
+ *  다른 사람이 엉뚱한 곳에 올린 공유 카메라를 서버·다른 라이더에게는 그대로 두고,
+ *  내 지도·단속 음성 알림에서만 빼고 싶을 때 쓴다.
+ *  숨긴 id 는 Prefs.hiddenSharedIds 에만 저장되고 서버로는 아무것도 보내지 않는다.
+ */
+object SharedVisibility {
+    /** 숨긴 id 를 뺀, 지도·알림에 보일 공유 카메라만 돌려준다(입력 순서 유지). */
+    fun visible(cams: List<SharedCam>, hiddenIds: Set<String>): List<SharedCam> =
+        if (hiddenIds.isEmpty()) cams else cams.filter { it.id !in hiddenIds }
+
+    /** 숨긴 카메라 목록(설정 '숨긴 카메라 관리' 표시용) — 서버 목록 순서 유지. */
+    fun hiddenCams(cams: List<SharedCam>, hiddenIds: Set<String>): List<SharedCam> =
+        if (hiddenIds.isEmpty()) emptyList() else cams.filter { it.id in hiddenIds }
+
+    /** 숨긴 id 중 서버 활성 목록에 더 이상 없는(삭제된) id 를 정리한 집합. */
+    fun prune(hiddenIds: Set<String>, activeCams: List<SharedCam>): Set<String> {
+        if (hiddenIds.isEmpty()) return emptySet()
+        val ids = activeCams.map { it.id }.toSet()
+        return hiddenIds.filter { it in ids }.toSet()
+    }
+
+    /** 숨김 추가·해제 순수 계산. */
+    fun hide(hiddenIds: Set<String>, id: String): Set<String> = if (id.isBlank()) hiddenIds else hiddenIds + id
+    fun unhide(hiddenIds: Set<String>, id: String): Set<String> = hiddenIds - id
+}
+
+/**
  * 공유 카메라 메모리 + 로컬 캐시(SharedPreferences JSON) + 실시간 동기화.
  * - 오프라인이어도 마지막으로 받아 둔 목록으로 지도 표시·알림이 계속 동작한다.
  * - refresh()는 네트워크 호출(블로킹), syncAsync()는 스로틀 걸린 백그라운드 동기화.
@@ -212,7 +239,29 @@ object SharedCamStore {
         val list = SharedCamApi.list() ?: return false
         cams = list
         Prefs.setSharedCamsCache(app, encodeCache(list))
+        // v0.3.7 — 서버에서 사라진 카메라의 숨김 id 는 정리한다.
+        val hidden = Prefs.hiddenSharedIds(app)
+        if (hidden.isNotEmpty()) {
+            val pruned = SharedVisibility.prune(hidden, list)
+            if (pruned.size != hidden.size) Prefs.setHiddenSharedIds(app, pruned)
+        }
         return true
+    }
+
+    /** v0.3.7 — 내 지도·알림에 보일 공유 카메라(로컬에서 숨긴 것 제외). */
+    fun visibleCams(c: Context): List<SharedCam> {
+        ensureLoaded(c)
+        return SharedVisibility.visible(cams, Prefs.hiddenSharedIds(c.applicationContext))
+    }
+
+    /** v0.3.7 — 내 기기에서만 숨김(서버·다른 사람에게는 그대로). */
+    fun hide(c: Context, id: String) {
+        Prefs.setHiddenSharedIds(c.applicationContext, SharedVisibility.hide(Prefs.hiddenSharedIds(c.applicationContext), id))
+    }
+
+    /** v0.3.7 — 숨김 해제(다시 보기). */
+    fun unhide(c: Context, id: String) {
+        Prefs.setHiddenSharedIds(c.applicationContext, SharedVisibility.unhide(Prefs.hiddenSharedIds(c.applicationContext), id))
     }
 
     /**

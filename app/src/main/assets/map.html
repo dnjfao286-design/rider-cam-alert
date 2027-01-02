@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0"/>
 <title>후면 단속카메라</title>
 <!-- v0.3.6 — 🚨 제보 빠른 버튼+바텀시트(사고·위험/후면카메라 핀 선택기·주소 표시) · SDK 로드/relayout 재시도(다시 시도 버튼) · 서비스(역지오코딩) 라이브러리.
+     v0.3.7 — 공유 카메라 팝업: ✏ 공용 수정 · 🙈 숨김(내 지도·알림에서만, 설정에서 복원) · 🗑 공용 삭제.
      <!-- v0.3.0 — 지도 엔진을 Leaflet/OpenStreetMap → Kakao Maps JavaScript SDK v2 로 전환.
      v0.3.2 — 카메라 핀: 화살표 대신 얇은 선 라인 카메라 아이콘(흰 원 배지 + 색 테두리 + 같은 색 라인 카메라).
      카메라 탭 시: 무료 OSRM 공개 API(router.project-osrm.org)로 도로 중심선을 따라 붙는 방향선 + 끝점 접선 화살표(실패 시 v0.3.1 직선 폴백, 인메모리 캐시).
@@ -101,12 +102,14 @@ html[data-z="far"] .shared-pin .cam-ico{display:none}
 /* v0.3.1 — 카메라를 탭했을 때 단속 방향으로 그리는 방향선 끝 화살표 (CustomOverlay) */
 .dir-arrow{width:26px;height:26px;pointer-events:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
 .dir-arrow svg{display:block;width:26px;height:26px;transform-origin:50% 50%}
-.shared-pop{min-width:190px;max-width:250px;font-size:13px;line-height:1.55}
+.shared-pop{min-width:210px;max-width:272px;font-size:13px;line-height:1.55}
 .shared-pop b{font-size:14px}
-.shared-pop .btns{margin-top:10px;display:flex;gap:8px}
-.shared-pop button{flex:1;padding:11px 8px;border-radius:9px;border:none;font-weight:bold;font-size:13px;color:#fff}
+.shared-pop .btns{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px}
+.shared-pop button{flex:1 1 40%;padding:10px 6px;border-radius:9px;border:none;font-weight:bold;font-size:12.5px;color:#fff}
 .shared-pop button.ed{background:#1565C0}
+.shared-pop button.hide{background:#546E7A}
 .shared-pop button.del{background:#C62828}
+.shared-pop .shint{display:block;margin-top:7px;color:#888;font-size:10.5px;line-height:1.4}
 /* v0.2.6 — 내장 후면 카메라 팝업: ✏ 위치·방향 수정(공유 등록) 버튼 + 대체 안내 (v0.3.0: 장갑에도 눌리게 버튼을 조금 크게) */
 .builtin-pop{min-width:195px;max-width:250px;font-size:13px;line-height:1.55}
 .builtin-pop b{font-size:14px}
@@ -1189,10 +1192,14 @@ function sharedPopup(c){
   if (c.m) h += '📍 ' + escapeHtml(c.m) + '<br/>';
   if (c.rp) h += '✍ ' + escapeHtml(c.rp) + '<br/>';
   if (c.u) h += '<span style="color:#777">수정 ' + escapeHtml(c.u) + '</span><br/>';
+  // v0.3.7 — 다른 사람이 엉뚱한 곳에 올린 공유 카메라: 공용 수정 · 내 기기에서만 숨김 · 공용 삭제
   h += '<div class="btns">'
-     + '<button type="button" class="ed" onclick="editShared(\'' + c.i + '\')">✏ 수정</button>'
-     + '<button type="button" class="del" onclick="confirmDeleteShared(\'' + c.i + '\')">🗑 삭제</button>'
-     + '</div></div>';
+     + '<button type="button" class="ed" onclick="editShared(\'' + c.i + '\')">✏ 공용 수정</button>'
+     + '<button type="button" class="hide" onclick="hideShared(\'' + c.i + '\')">🙈 숨김</button>'
+     + '<button type="button" class="del" onclick="confirmDeleteShared(\'' + c.i + '\')">🗑 공용 삭제</button>'
+     + '</div>'
+     + '<span class="shint">공용 수정·삭제는 모두에게 반영 · 숨김은 내 지도·알림에서만 (⚙ 설정에서 복원)</span>'
+     + '</div>';
   return h;
 }
 
@@ -1841,6 +1848,18 @@ function confirmDeleteShared(id){
   if (window.AndroidShared && window.AndroidShared.delete) window.AndroidShared.delete(String(id));
 }
 
+// v0.3.7 — 내 지도·알림에서만 숨김(서버·다른 라이더는 그대로). 앱 밖(브라우저 미리보기)에서는 목록에서만 뺌
+function hideShared(id){
+  if (window.AndroidShared && window.AndroidShared.hide) {
+    window.AndroidShared.hide(String(id));
+  } else {
+    var sid = String(id);
+    sharedCams = sharedCams.filter(function(c){ return String(c.i) !== sid; });
+    closePopup();
+    applyShared();
+  }
+}
+
 // ── v0.2.1: 오토바이 수리점 ON/OFF 레이어 ──
 function setRepairEnabled(on){
   repairEnabled = !!on;
@@ -2011,6 +2030,7 @@ window.focusSaved = focusSaved;
 window.endPicker = endPicker;
 window.cancelPicker = cancelPicker;
 window.editShared = editShared;
+window.hideShared = hideShared;
 window.confirmDeleteShared = confirmDeleteShared;
 window.updateMyLocation = updateMyLocation;
 window.onFollowFab = onFollowFab;

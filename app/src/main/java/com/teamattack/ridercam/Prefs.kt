@@ -28,6 +28,8 @@ object Prefs {
     // v0.2.2 — 공유 카메라 작성자(앱에 기억) · 오프라인 로컬 캐시
     fun sharedReporter(c: Context): String = sp(c).getString("shared_reporter", "") ?: ""
     fun sharedCamsCache(c: Context): String = sp(c).getString("shared_cams_cache", "") ?: ""
+    // v0.3.7 — 다른 사람이 올린 공유 카메라를 내 기기 지도·알림에서만 숨긴 id 목록(서버는 그대로)
+    fun hiddenSharedIds(c: Context): Set<String> = sp(c).getStringSet("hidden_shared_ids", emptySet())?.toSet() ?: emptySet()
 
     fun lastWeatherCheck(c: Context): Long = sp(c).getLong("last_weather_check", 0L)
     fun weatherSnapshot(c: Context): String = sp(c).getString("weather_snapshot", "") ?: ""
@@ -47,6 +49,7 @@ object Prefs {
     fun setRepairOn(c: Context, v: Boolean) { sp(c).edit().putBoolean("repair_on", v).apply() }
     fun setSharedReporter(c: Context, v: String) { sp(c).edit().putString("shared_reporter", v).apply() }
     fun setSharedCamsCache(c: Context, v: String) { sp(c).edit().putString("shared_cams_cache", v).apply() }
+    fun setHiddenSharedIds(c: Context, ids: Set<String>) { sp(c).edit().putStringSet("hidden_shared_ids", ids.toSet()).apply() }
     fun setLastWeatherCheck(c: Context, v: Long) { sp(c).edit().putLong("last_weather_check", v).apply() }
     fun setWeatherSnapshot(c: Context, v: String) { sp(c).edit().putString("weather_snapshot", v).apply() }
     fun setSeenChangeIds(c: Context, v: String) { sp(c).edit().putString("seen_change_ids", v).apply() }

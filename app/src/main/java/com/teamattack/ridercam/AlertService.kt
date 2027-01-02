@@ -397,7 +397,8 @@ class AlertService : Service(), TextToSpeech.OnInitListener {
         var sharedCams: List<SharedCam> = emptyList()
         try {
             SharedCamStore.ensureLoaded(applicationContext)
-            sharedCams = SharedCamStore.cams
+            // v0.3.7 — 내 기기에서 숨긴 공유 카메라는 알림·내장 대체 판정에서도 제외한다.
+            sharedCams = SharedVisibility.visible(SharedCamStore.cams, Prefs.hiddenSharedIds(applicationContext))
         } catch (_: Exception) {
         }
         if (storeReady && CameraStore.count > 0) {

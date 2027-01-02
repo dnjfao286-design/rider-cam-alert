@@ -48,7 +48,7 @@ class MainActivity : Activity() {
         const val DEFAULT_LAT = 37.493231
         const val DEFAULT_LNG = 127.090016
         const val DEFAULT_LABEL = "송파 삼전동"
-        const val VERSION_LABEL = "v0.3.6 (versionCode 15)"
+        const val VERSION_LABEL = "v0.3.7 (versionCode 16)"
 
         private const val TAB_WEATHER = 0
         private const val TAB_MAP = 1

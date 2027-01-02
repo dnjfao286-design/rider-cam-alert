@@ -17,8 +17,8 @@ android {
         applicationId "com.teamattack.ridercam"   // 카카오 디벨로퍼스 Android 등록(앱 ID 1721310)과 일치 — 변경 금지
         minSdk 26
         targetSdk 34
-        versionCode 15
-        versionName "0.3.6"
+        versionCode 16
+        versionName "0.3.7"
     }
 
     signingConfigs {
