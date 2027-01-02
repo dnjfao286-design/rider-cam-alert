@@ -56,20 +56,20 @@ object Db {
 /**
  * 상세 라이더 타임라인 — 위치 수신 시 track_points 저장(이동 15m 이상 또는 20초 간격, 정확도 50m 이하),
  * 반경 55m 안에 설정 시간(기본 5분) 이상 머물면 stays(체류) 행을 자동 생성·갱신.
+ *
+ * v0.3.4 — GpsJumpFilter 를 통과한 위치만 기록한다.
+ *  · 정확도 50m 초과 / 140km/h 넘는 물리적 불가능 점프(엘리베이터·지하·터널 튐)는 버림
+ *  · 체류는 연속 2개 정상 위치로 열고, 반경 80m 밖으로 연속 2개가 나와야 닫음 (가짜 대기·대기 끊김 방지)
  */
 object Timeline {
     private val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
+    private val filter = GpsJumpFilter()
     private var lastStoredTs = 0L
     private var lastLat = 0.0
     private var lastLng = 0.0
-    private var cLat = 0.0
-    private var cLng = 0.0
-    private var cStart = 0L
-    private var cEnd = 0L
-    private var cN = 0
-    private var cId = -1L
-    private var cDate = ""
+    private var stayId = -1L
+    private var stayDate = ""
 
     fun dateKey(ts: Long): String = fmt.format(Date(ts))
 
@@ -85,18 +85,22 @@ object Timeline {
 
     @Synchronized
     fun resetCandidate() {
-        cN = 0
-        cId = -1L
+        filter.resetCandidate()
+        stayId = -1L
+        stayDate = ""
     }
 
     @Synchronized
     fun onFix(c: Context, loc: Location, speed: Float) {
         if (!Prefs.timelineOn(c)) return
         val acc = if (loc.hasAccuracy()) loc.accuracy else 999f
-        if (acc > 50f) return
         val ts = if (loc.time > 0) loc.time else System.currentTimeMillis()
         val la = loc.latitude
         val lo = loc.longitude
+
+        // v0.3.4 — GPS 튐 방지 필터(정확도·불가능 점프·재동기화·대기 열기/닫기 확인)
+        val dec = filter.accept(GpsFix(ts, la, lo, acc, speed))
+        if (!dec.accepted) return
 
         // 저장 필터: 첫 기록 · 15m 이상 이동 · 20초 이상 경과
         if (lastStoredTs == 0L || Geo.distance(lastLat, lastLng, la, lo) >= 15.0 || ts - lastStoredTs >= 20000L) {
@@ -115,42 +119,62 @@ object Timeline {
             lastLng = lo
         }
 
-        // 체류(대기) 감지: 반경 55m 안에 dwellMin 분 이상
+        // 체류(대기) 감지: 반경 55m 안에 dwellMin 분 이상 (열기/닫기 모두 연속 정상 위치 확인)
         val dwellMs = Prefs.dwellMin(c) * 60 * 1000L
-        if (cN == 0) {
-            cLat = la; cLng = lo; cStart = ts; cEnd = ts; cN = 1; cDate = dateKey(ts); cId = -1L
-            return
-        }
-        val distC = Geo.distance(cLat, cLng, la, lo)
-        if (distC <= 55.0) {
-            cN += 1
-            if (ts > cEnd) cEnd = ts
-            cLat += (la - cLat) / cN
-            cLng += (lo - cLng) / cN
-            if (cEnd - cStart >= dwellMs) {
-                try {
-                    if (cId < 0) {
-                        val cv = ContentValues()
-                        cv.put("date", cDate)
-                        cv.put("start_ts", cStart)
-                        cv.put("end_ts", cEnd)
-                        cv.put("lat", cLat)
-                        cv.put("lng", cLng)
-                        cv.put("n", cN)
-                        cId = Db.get(c).insert("stays", null, cv)
-                    } else {
-                        val cv = ContentValues()
-                        cv.put("end_ts", cEnd)
-                        cv.put("lat", cLat)
-                        cv.put("lng", cLng)
-                        cv.put("n", cN)
-                        Db.get(c).update("stays", cv, "id=?", arrayOf(cId.toString()))
-                    }
-                } catch (_: Exception) {
-                }
+        when (dec.dwellEvent) {
+            DwellEvent.OPENED -> {
+                stayId = -1L
+                filter.snapshot()?.let { upsertStay(c, it, dwellMs) }
             }
-        } else {
-            cLat = la; cLng = lo; cStart = ts; cEnd = ts; cN = 1; cDate = dateKey(ts); cId = -1L
+            DwellEvent.CLOSED -> {
+                finalizeStay(c, filter.lastClosed)
+                stayId = -1L
+                stayDate = ""
+            }
+            DwellEvent.NONE -> {
+                val snap = filter.snapshot()
+                if (snap != null && snap.active) upsertStay(c, snap, dwellMs)
+            }
+        }
+    }
+
+    private fun upsertStay(c: Context, snap: DwellSnapshot, dwellMs: Long) {
+        if (snap.endTs - snap.startTs < dwellMs) return
+        val date = dateKey(snap.startTs)
+        try {
+            val db = Db.get(c)
+            if (stayId >= 0 && stayDate == date) {
+                val cv = ContentValues()
+                cv.put("end_ts", snap.endTs)
+                cv.put("lat", snap.lat)
+                cv.put("lng", snap.lng)
+                cv.put("n", snap.n)
+                db.update("stays", cv, "id=?", arrayOf(stayId.toString()))
+            } else {
+                val cv = ContentValues()
+                cv.put("date", date)
+                cv.put("start_ts", snap.startTs)
+                cv.put("end_ts", snap.endTs)
+                cv.put("lat", snap.lat)
+                cv.put("lng", snap.lng)
+                cv.put("n", snap.n)
+                stayId = db.insert("stays", null, cv)
+                stayDate = date
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun finalizeStay(c: Context, closed: DwellSnapshot?) {
+        if (closed == null || stayId < 0) return
+        try {
+            val cv = ContentValues()
+            cv.put("end_ts", closed.endTs)
+            cv.put("lat", closed.lat)
+            cv.put("lng", closed.lng)
+            cv.put("n", closed.n)
+            Db.get(c).update("stays", cv, "id=?", arrayOf(stayId.toString()))
+        } catch (_: Exception) {
         }
     }
 

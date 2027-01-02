@@ -1,11 +1,47 @@
-# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.3.3
+# 🏍️ 라이더허브 (RiderHub · rider-cam-alert) — v0.3.4
 
-배달 라이더용 **후면 단속카메라 전용 음성 알림 + 내비처럼 따라오는 실시간 지도 + 통합 설정 화면 + 날씨·통제 + 상세 타임라인 + 후면카메라 제보 + 실시간 공유(방향별)** 안드로이드 앱
+배달 라이더용 **5탭 슈퍼앱 셸** — 날씨(실시간 날씨·기상청 레이더 1시간/3시간·송파구 도로통제) / 카메라·지도(v0.3.3 카카오맵·공유·수정 그대로) / 타임라인(3분↑ 대기 빨간점 + GPS 튐 방지) / 정산 초안 / 통합 설정.
 (순수 Kotlin, AndroidX 없음). 플레이스토어 등록 없이 GitHub Actions에서 APK를 만들어 바로 설치합니다.
 
 ## 다운로드 (최신 APK)
 - GitHub Release: `https://github.com/dnjfao286-design/rider-cam-alert/releases/latest/download/rider-cam-alert-debug.apk`
 - Actions 빌드 Artifact: `Build APK` 워크플로 실행 결과의 `rider-cam-alert-debug-apk`
+
+## v0.3.4에서 바뀐 것 — 라이더허브 5탭 초안 + 고정 서명키
+
+승인: “0.34버전에 라이더허브 로 이름 바꾸고 이미지는 이런식으로” · “일단 초안 만들구 화면 한개한개 뜯어고칠거야~ 이렇게 해서 고정 키값넣어서 진행해보자~”.
+
+### 1. 고정 서명키 (영구 업데이트)
+- 로컬 키스토어(PKCS12, RSA 2048, 10000일, alias `riderhub`)의 base64·비밀번호를 GitHub Actions Secrets
+  (`ANDROID_KEYSTORE_BASE64` · `ANDROID_KEYSTORE_PASSWORD` · `ANDROID_KEY_ALIAS` · `ANDROID_KEY_PASSWORD`)로만 주입한다. 키스토어·비밀번호는 저장소에 없다.
+- `.github/workflows/build-apk.yml`: 시크릿이 하나라도 비면 빌드 전에 실패(random debug key 폴백 금지), 빌드 후 `keytool -printcert -jarfile`로 인증서 SHA-256을 다시 확인해 다르면 실패.
+- 인증서 공개 지문(SHA-256): `ED:4A:54:F8:4A:7F:5A:CA:BD:63:D7:E5:F7:AB:D1:6D:7C:6C:86:E9:5E:C8:79:CC:C8:DA:01:00:8F:AC:40:A8`
+- **v0.3.3 이하(무작위 debug 키)에서 오는 첫 한 번만 삭제 후 재설치**하면, 그다음부터는 모든 업데이트가 덮어쓰기로 설치된다.
+- 배포(Release)는 `workflow_dispatch` 수동 실행이거나 커밋 메시지에 `RELEASE_v0.3.4`가 있을 때만 일어나고, 중간 커밋은 빌드·테스트만 한다(v0.1.0~v0.3.3 보존).
+
+### 2. 이름·아이콘
+- 앱 이름 `라이더허브` (앱 안 영문 부제 `RiderHub`, 패키지 `com.teamattack.ridercam` 유지 — 카카오 Android 앱키 1721310).
+- 보내주신 모터사이클 그래픽에서 아래 글자(`RiderHub / 라이더허브`)를 잘라낸 아이콘으로 adaptive icon(`drawable/ic_launcher_fg.png` + 배경 `#121C26`)과 레거시 비트맵을 교체.
+
+### 3. 다크 네이비(#0B1220/#131C2E) · 앰버(#F59E0B) 5탭 셸 (`MainActivity` + `assets/shell.html`)
+- 하단 탭은 네이티브(높이 58dp + 여백, 장갑 대응): **날씨 · 카메라·지도 · 타임라인 · 정산 · 설정**.
+- **날씨(기본 탭)**: 헤더 아이콘+라이더허브/RiderHub+알림 알약(▶ 시작/🔴 ON/⏸ 일시정지), 위치 배지(기본 송파 삼전동 `37.493231,127.090016`, 위치 권한 있으면 최근 위치), weather-api 실시간(현재 기온·체감·날씨·어제 대비·바람·습도·강수확률·최저/최고), 도로 결빙/비·눈 배너,
+  **기상청 합성 레이더**(Kotlin `RadarApi`가 `https://www.weather.go.kr/wgis-nuri/radar?type=radar&date=`에서 10분 간격 프레임을 받아 현재 위치 중심으로 잘라 canvas 재생 · **`1시간`=최근 6장 / `3시간`=최근 18장(과거 6장은 같은 이미지 주소 tm만 10분씩 앞으로 이동)** · 재생/일시정지·프레임 슬라이더 · 실패 시 기상청 wgis-nuri iframe 폴백 · "기상청 지도 크게 보기" 링크), 시간별 12개, 7일 예보(날짜 기준 라벨로 중복 없음), 송파구 도로통제·행사(진행 중/예정 배지·기간·본문·공지 링크).
+- **카메라·지도**: v0.3.3 `MapActivity`/`map.html` **그대로**(카카오맵·replaces_builtin_key 100% 억제·100m 점선원 수정제한·OSRM 도로선·Lucide 아이콘·줌 연동·범례·실시간 추적·수리점·TTS). 탭을 누르면 전체 화면으로 열리고 ← / 뒤로가기로 셸 복귀.
+- **타임라인**: `rider_timeline.db` 연동, 날짜 이동 `< 2027.01.02 >`·`오늘`, 요약(총 이동·주행·대기·3분↑ 대기 횟수), 기록 ON/OFF·최소 대기 3/5/10분, 세로 타임라인 카드 — **3분 이상 대기 = 빨간점(🔴 대기 · N분, 시간 범위·좌표·"3분 이상 대기 · 빨간점")**, 3분 미만 대기는 앰버점, 이동 구간은 파란점.
+- **`GpsJumpFilter.kt`(순수 Kotlin)**: 정확도 50m 초과 거부 · 140km/h(38.89m/s) 초과 물리적 불가능 점프 거부(60초 이상 끊김은 재획득으로 허용) · 같은 자리 3연속 점프면 재동기화(닫힌 대기는 마지막 안쪽 시각으로 마감) · 대기는 반경 55m 안 연속 2점에 열고 80m 밖 연속 2점에 닫음(히스테리시스). `Timeline.onFix`가 이 필터를 통과한 위치만 기록.
+- **정산(초안)**: 오늘 완료/대기 합계, 최근 7일 막대 차트, `＋ 정산 추가` 시트(쿠팡이츠/배민/배달대행/기타 · 날짜 · 건수 · 금액 · 메모 · 완료/대기), 항목 목록·2탭 삭제. 로컬 SharedPreferences(`SettlementStore`, `SettlementMath`)에만 저장.
+- **설정**: `SettingsActivity`의 모든 통합 설정 그대로(알림 거리·볼륨·음성 테스트·수리점·공유 동기화·제보·날씨 알림·권한·배터리·버전 표시 라이더허브 v0.3.4 (versionCode 13)).
+
+### 4. 테스트
+- 기존 `DirectionRuleTest`·`BearingUtilTest`·`SharedPriorityTest`·`EditLimitTest` + 신규 `GpsJumpFilterTest`(정확도·점프·140km/h 경계·재획득·3연속 재동기화·대기 열기/닫기·엘리베이터 글리치) + `SettlementTest`(오늘 완료/대기·7일 합계·연도 경계·포맷) + `RadarTest`(tm 파싱·10분 이동·1시간 6장/3시간 18장·wgis 주소).
+
+---
+
+# 📷 라이더 단속카메라 알림 (rider-cam-alert) — v0.3.3
+
+배달 라이더용 **후면 단속카메라 전용 음성 알림 + 내비처럼 따라오는 실시간 지도 + 통합 설정 화면 + 날씨·통제 + 상세 타임라인 + 후면카메라 제보 + 실시간 공유(방향별)** 안드로이드 앱
+(순수 Kotlin, AndroidX 없음). 플레이스토어 등록 없이 GitHub Actions에서 APK를 만들어 바로 설치합니다.
 
 ## v0.3.3에서 바뀐 것 — 내장 카메라 거리 무관 대체(대체 키) + 위치 수정 100m 제한
 

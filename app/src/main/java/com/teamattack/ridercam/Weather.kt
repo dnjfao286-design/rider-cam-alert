@@ -32,7 +32,12 @@ import java.util.Locale
 object WeatherApi {
     const val BASE = "https://hmyukcqlynanbbzjtxbf.supabase.co/functions/v1/weather-api"
 
-    fun getWeather(): JSONObject? = getJson("$BASE?action=getWeather&lat=37.5048&lon=127.0901")
+    fun getWeather(): JSONObject? = getWeatherAt(37.5048, 127.0901)
+
+    /** v0.3.4 — 라이더허브 날씨 탭: 현재 위치(기본 송파 삼전동) 기준 날씨. */
+    fun getWeatherAt(lat: Double, lon: Double): JSONObject? =
+        getJson(String.format(Locale.US, "%s?action=getWeather&lat=%.5f&lon=%.5f", BASE, lat, lon))
+
     fun getTraffic(): JSONObject? = getJson("$BASE?action=getTrafficAlerts")
 
     private fun getJson(u: String): JSONObject? {
