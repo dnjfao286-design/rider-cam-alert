@@ -21,7 +21,7 @@ v0.3.6부터 앱 안에서 새 버전을 확인·다운로드·설치합니다.
 - `cacheDir/updates/riderhub-{ver}.apk` 로 HTTPS 스트리밍 다운로드(리다이렉트 최대 6회 추적) + 진행률(`%` / MB). 실패하면 **[다시 시도]** / **[브라우저에서 열기]** 폴백 모달.
 - 완료 후 `UpdateFileProvider`(authority `${applicationId}.fileprovider`, `res/xml/file_paths.xml`의 `<cache-path name="updates" path="updates/"/>`만 허용, AndroidX 없이 순수 프레임워크 ContentProvider)로 `Intent.ACTION_VIEW`(`application/vnd.android.package-archive`, `FLAG_GRANT_READ_URI_PERMISSION | FLAG_ACTIVITY_NEW_TASK`)를 실행해 시스템 설치창을 바로 띄운다.
 - `⚙ 설정` → 시스템 권한 & 상태 카드에 현재 버전 표시 + **`🔄 업데이트 확인`** 버튼(쿨다운 무시 즉시 확인, 최신이면 `최신 버전이에요 (v0.3.6)` 안내).
-- 순수 로직(`UpdaterCore`): SemVer 숫자 비교 · 미니 JSON 파서로 릴리스 JSON 파싱 · 노트 요약 · 당일 무시 · 파일명 → `AppUpdaterTest` 8건.
+- 순수 로직(`UpdaterCore`): SemVer 숫자 비교 · 미니 JSON 파서로 릴리스 JSON 파싱 · 노트 요약 · 당일 무시 · 파일명 → `AppUpdaterTest` 9건.
 
 ### 2. 단속 알림 거리·음성 지연 선행 보정 (`AlertEngine.kt`, `AlertService.kt`, `Prefs.kt`)
 - `effectiveThresholdM(base, speedMps) = base + min(speedMps × 1.3초, 60m)`. 예: 설정 30m · 시속 40km(11.1m/s) → `30 + 14.4 = 44.4m`에서 미리 발화 → GPS(1초)·TTS/블루투스(0.5~1.2초) 지연 뒤 실제 음성이 들릴 때 거의 정확히 30m 전.
