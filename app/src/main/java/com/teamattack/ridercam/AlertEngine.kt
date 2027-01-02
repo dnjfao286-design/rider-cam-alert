@@ -120,6 +120,11 @@ object AlertEngine {
      * (공유 카메라가 내장 카메라 근처에 있지만 라이더 반경 밖이면 내장 알림을 그대로 살린다).
      * 예: 배명사거리 내장 양방향 후면 카메라 위에 "잠실 방향 287°" 공유 후면 카메라가 있으면
      *     내장 카메라는 울리지 않고 공유 카메라의 방향 규칙(±55°)·멘트만 적용된다.
+     *
+     * v0.3.3 — 명시적 대체(replaces_builtin_key): 활성 공유 카메라 중 하나의 replacesBuiltinKey 가
+     *   이 내장 카메라의 BuiltinKey 와 같으면 거리와 상관없이 억제한다(예: 배명사거리 내장을 63.4m 옮겨
+     *   저장해도 옛 빨간 점은 안 울린다). 그 공유 카메라를 삭제·비활성하면 키가 사라져 내장이 자동 복귀한다.
+     *   replacesBuiltinKey 가 없는 기존 공유 카메라는 예전처럼 45m 근접 억제만 한다.
      */
     fun isSuppressedByShared(
         lat: Double,
@@ -129,7 +134,8 @@ object AlertEngine {
         generalOn: Boolean,
         riderLat: Double = lat,
         riderLon: Double = lon,
-        maxRiderDistM: Double = Double.MAX_VALUE
+        maxRiderDistM: Double = Double.MAX_VALUE,
+        builtinKey: String? = null
     ): Boolean {
         if (shared.isEmpty()) return false
         for (c in shared) {
@@ -139,6 +145,8 @@ object AlertEngine {
             } else {
                 if (!generalOn) continue
             }
+            // v0.3.3 — 이 공유 카메라가 "이 내장 카메라를 대신한다"고 지정되어 있으면 거리 무관하게 억제
+            if (builtinKey != null && c.replacesBuiltinKey != null && c.replacesBuiltinKey == builtinKey) return true
             if (Geo.distance(lat, lon, c.lat, c.lng) > SHARED_SUPPRESS_RADIUS_M) continue
             if (Geo.distance(riderLat, riderLon, c.lat, c.lng) > maxRiderDistM) continue
             return true
@@ -177,8 +185,9 @@ object AlertEngine {
                 continue
             }
             // v0.2.3 — 같은 지점(45m 내)에 활성 공유 카메라가 있고 라이더 알림 반경 안이면 내장 카메라는 건너뛴다(공유 카메라 우선).
+            // v0.3.3 — 공유 카메라의 replaces_builtin_key 가 이 내장 카메라 키와 같으면 거리 무관하게 건너뛴다.
             if (shared.isNotEmpty() &&
-                isSuppressedByShared(cam.lat, cam.lon, shared, rearOn, generalOn, lat, lon, threshold.toDouble())
+                isSuppressedByShared(cam.lat, cam.lon, shared, rearOn, generalOn, lat, lon, threshold.toDouble(), BuiltinKey.of(cam))
             ) continue
             if (!moving) continue
             if (cam.rear) {

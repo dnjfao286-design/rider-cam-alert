@@ -10,6 +10,8 @@ import java.net.URL
  * v0.2.2 — 송파 등에서 라이더들이 직접 입력해 실시간 공유하는 단속카메라.
  *  camType: "rear" | "normal"
  *  headingDeg: null = 양방향(모든 방향 알림), 0~359 = 그 방향으로 달릴 때만 알림(0=북, 90=동, 180=남, 270=서)
+ *  v0.3.3 replacesBuiltinKey: 이 공유 카메라가 대신하는 내장 카메라 키(BuiltinKey, 예 "rear:37.50245,127.09706").
+ *   값이 있으면 그 내장 카메라는 거리와 무관하게 숨겨지고(지도·알림), 삭제·비활성하면 내장이 자동 복귀한다. null 이면 기존 45m 근접 억제만.
  */
 data class SharedCam(
     val id: String,
@@ -21,7 +23,8 @@ data class SharedCam(
     val memo: String,
     val reporter: String,
     val isActive: Boolean = true,
-    val updatedAt: String = ""
+    val updatedAt: String = "",
+    val replacesBuiltinKey: String? = null
 ) {
     val isRear: Boolean get() = camType == "rear"
 }
@@ -49,7 +52,8 @@ fun parseSharedCam(o: JSONObject): SharedCam? {
         memo = s("memo"),
         reporter = s("reporter"),
         isActive = o.optBoolean("is_active", true),
-        updatedAt = s("updated_at")
+        updatedAt = s("updated_at"),
+        replacesBuiltinKey = s("replaces_builtin_key").let { if (it.isBlank()) null else it }
     )
 }
 
@@ -120,7 +124,8 @@ object SharedCamApi {
         headingDeg: Int?,
         directionLabel: String,
         memo: String,
-        reporter: String
+        reporter: String,
+        replacesBuiltinKey: String? = null
     ): Result {
         val b = JSONObject()
         b.put("action", "add")
@@ -131,9 +136,12 @@ object SharedCamApi {
         b.put("direction_label", directionLabel)
         b.put("memo", memo)
         b.put("reporter", reporter)
+        // v0.3.3 — 내장 카메라를 수정해 공유로 등록할 때는 그 내장 카메라 키를 같이 저장한다(거리 무관 대체).
+        if (!replacesBuiltinKey.isNullOrBlank()) b.put("replaces_builtin_key", replacesBuiltinKey)
         return one(http("POST", BASE, b))
     }
 
+    /** v0.3.3 — replacesBuiltinKey 가 null 이면 필드를 안 보낸다 → 서버가 기존 값을 보존한다(명시적으로 지울 때만 null 전송). */
     fun update(
         id: String,
         lat: Double,
@@ -142,7 +150,8 @@ object SharedCamApi {
         headingDeg: Int?,
         directionLabel: String,
         memo: String,
-        reporter: String
+        reporter: String,
+        replacesBuiltinKey: String? = null
     ): Result {
         val b = JSONObject()
         b.put("action", "update")
@@ -154,6 +163,7 @@ object SharedCamApi {
         b.put("direction_label", directionLabel)
         b.put("memo", memo)
         b.put("reporter", reporter)
+        if (!replacesBuiltinKey.isNullOrBlank()) b.put("replaces_builtin_key", replacesBuiltinKey)
         return one(http("POST", BASE, b))
     }
 
@@ -252,6 +262,7 @@ object SharedCamStore {
             o.put("reporter", c.reporter)
             o.put("is_active", c.isActive)
             o.put("updated_at", c.updatedAt)
+            if (c.replacesBuiltinKey == null) o.put("replaces_builtin_key", JSONObject.NULL) else o.put("replaces_builtin_key", c.replacesBuiltinKey)
             arr.put(o)
         }
         return arr.toString()

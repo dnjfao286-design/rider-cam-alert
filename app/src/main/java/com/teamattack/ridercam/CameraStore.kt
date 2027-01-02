@@ -1,6 +1,7 @@
 package com.teamattack.ridercam
 
 import android.content.Context
+import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.floor
 
@@ -13,6 +14,20 @@ data class Camera(
     val rear: Boolean,
     val name: String
 )
+
+/**
+ * v0.3.3 — 내장 카메라의 안정된 키. 공유 카메라의 replaces_builtin_key 와 같은 규칙(앱·서버 공용).
+ *   형식: "<rear|normal>:<위도 소수 5자리 반올림>,<경도 소수 5자리 반올림>"   예: rear:37.50245,127.09706 (배명사거리)
+ *  - 앱 내장 데이터(cameras.tsv)에는 관리번호가 없어 좌표 + 종류로 만든다(소수 6자리 원본을 5자리로 반올림).
+ *  - 서버 후백필도 같은 규칙: Python Decimal(ROUND_HALF_UP) 로 계산한 문자열을 넣었다.
+ *  - 좌표가 같은 쌍둥이 카메라(전국 후면 8쌍)는 같은 키가 된다 — 같은 지점이라 같이 대체된다.
+ */
+object BuiltinKey {
+    fun of(lat: Double, lng: Double, rear: Boolean): String =
+        String.format(Locale.US, "%s:%.5f,%.5f", if (rear) "rear" else "normal", lat, lng)
+
+    fun of(cam: Camera): String = of(cam.lat, cam.lon, cam.rear)
+}
 
 /**
  * Loads assets/cameras.tsv (전국무인교통단속카메라표준데이터) into memory once and
@@ -154,6 +169,15 @@ object CameraStore {
     }
 
     fun get(i: Int): Camera = Camera(lat[i], lon[i], type[i], speed[i], rear[i], name[i])
+
+    /** v0.3.3 — 내장 키(BuiltinKey)로 내장 카메라 한 대를 찾는다. 없으면 null(에쟛 데이터가 바뀐 경우). */
+    fun findByKey(key: String?): Camera? {
+        if (!loaded || key.isNullOrBlank()) return null
+        for (i in 0 until count) {
+            if (BuiltinKey.of(lat[i], lon[i], rear[i]) == key) return get(i)
+        }
+        return null
+    }
 
     /** Indices of cameras within radiusM metres of (curLat, curLon). */
     fun query(curLat: Double, curLon: Double, radiusM: Double): IntArray {

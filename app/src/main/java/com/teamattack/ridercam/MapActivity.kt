@@ -39,6 +39,9 @@ import java.util.Locale
 
 /**
  * v0.3.0 — 지도 엔진을 Leaflet/OpenStreetMap → Kakao Maps JavaScript SDK v2 로 전환.
+ * v0.3.3 — 내장 대체 키(replaces_builtin_key): 내장 카메라를 수정해 공유로 등록하면 그 내장 카메라 키(BuiltinKey)를
+ *   함께 저장하고, 그 뒤로는 그 내장 카메라는 거리와 무관하게 숨는다(공유 삭제 시 자동 복귀).
+ *   위치 수정은 기준(원래) 위치에서 최대 100m까지만 이동 가능(지도 선택기 점선 원 + 드래그·탭·5m 버튼 클램프 + Kotlin 재검증).
  *  - Kakao JS SDK 는 등록된 도메인 Origin/Referer 를 확인하므로 file:///android_asset 대신
  *    loadDataWithBaseURL("https://appassets.androidplatform.net/", …) 로 map.html 을 올린다
  *    (등록 도메인: appassets.androidplatform.net · dnjfao286-design.github.io · localhost).
@@ -517,7 +520,7 @@ class MapActivity : Activity() {
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
             c.setRequestProperty("Accept", "application/json")
-            c.setRequestProperty("User-Agent", "rider-cam-alert/0.3.2 (Android; repair-shop layer)")
+            c.setRequestProperty("User-Agent", "rider-cam-alert/0.3.3 (Android; repair-shop layer)")
             val body = "data=" + URLEncoder.encode(query, "UTF-8")
             c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = c.responseCode
@@ -646,7 +649,9 @@ class MapActivity : Activity() {
                 sb.append(",\"t\":").append(c.type)
                 sb.append(",\"r\":1")
                 sb.append(",\"s\":").append(c.speed)
-                sb.append(",\"n\":\"").append(jsEscape(c.name)).append("\"}")
+                sb.append(",\"n\":\"").append(jsEscape(c.name)).append("\"")
+                // v0.3.3 — 내장 카메라 키(BuiltinKey): 지도가 replaces_builtin_key 와 같은 키의 내장 핀을 거리 무관하게 숨긴다
+                sb.append(",\"k\":\"").append(BuiltinKey.of(c)).append("\"}")
                 n++
             }
             sb.append("]")
@@ -691,6 +696,8 @@ class MapActivity : Activity() {
             o.put("rp", c.reporter)
             o.put("u", shortTime(c.updatedAt))
             o.put("act", c.isActive)
+            // v0.3.3 — 이 공유 카메라가 대신하는 내장 카메라 키(null 이면 45m 근접 억제만)
+            if (c.replacesBuiltinKey == null) o.put("rk", JSONObject.NULL) else o.put("rk", c.replacesBuiltinKey)
             arr.put(o)
         }
         return arr.toString()
@@ -730,14 +737,41 @@ class MapActivity : Activity() {
         web.evaluateJavascript("window.startAddPicker($la,$lo)", null)
     }
 
-    /** v0.2.4 — 핀 팝업 [✏ 수정] → 그 카메라의 현재 위치·방향에서 시작하는 지도 선택기. */
+    /** v0.3.3 — 수정 기준 위치(anchor): replaces_builtin_key 가 있는 공유 카메라면 그 내장 카메라의 원래 좌표,
+     *  아니면(독립 공유 카메라) 현재 좌표. 이동은 이 기준에서 최대 100m까지만 허용한다. */
+    private fun anchorForShared(cam: SharedCam): Pair<Double, Double> {
+        val key = cam.replacesBuiltinKey
+        if (key != null) {
+            try {
+                CameraStore.ensureLoaded(applicationContext)
+                CameraStore.findByKey(key)?.let { return it.lat to it.lon }
+            } catch (_: Exception) {
+            }
+        }
+        return cam.lat to cam.lng
+    }
+
+    /** v0.3.3 — 내장 카메라 키의 원래 좌표(내장 데이터에 없으면 null). */
+    private fun anchorForBuiltinKey(key: String?): Pair<Double, Double>? {
+        if (key.isNullOrBlank()) return null
+        return try {
+            CameraStore.ensureLoaded(applicationContext)
+            CameraStore.findByKey(key)?.let { it.lat to it.lon }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** v0.2.4 — 핀 팝업 [✏ 수정] → 그 카메라의 현재 위치·방향에서 시작하는 지도 선택기.
+     *  v0.3.3 — 기준 위치(anchor)를 같이 넘겨 100m 점선 원을 그리고 이동을 100m 로 제한한다. */
     private fun openEditPicker(cam: SharedCam) {
         if (!pageLoaded) {
             Toast.makeText(this, "지도를 아직 불러오는 중이에요. 잠시 후 다시 눌러 주세요", Toast.LENGTH_SHORT).show()
             return
         }
         val h = cam.headingDeg?.toString() ?: "null"
-        val js = "window.startEditPicker(${jsStr(cam.id)},${fmt6(cam.lat)},${fmt6(cam.lng)},$h)"
+        val anchor = anchorForShared(cam)
+        val js = "window.startEditPicker(${jsStr(cam.id)},${fmt6(cam.lat)},${fmt6(cam.lng)},$h,${fmt6(anchor.first)},${fmt6(anchor.second)})"
         web.evaluateJavascript(js, null)
     }
 
@@ -816,12 +850,24 @@ class MapActivity : Activity() {
                     // v0.2.6 — 내장 카메라 수정(공유 등록)이면 위치 메모 기본값(깔끔한 라벨)과 대체 안내를 넘긴다
                     val presetMemo = if (o.isNull("memo")) "" else o.optString("memo", "").trim()
                     val fromBuiltin = o.optString("src", "shared") == "builtin"
+                    // v0.3.3 — 내장 카메라 수정이면 그 내장 키(대체 대상)도 같이 받는다
+                    val builtinKey = if (o.isNull("bkey")) "" else o.optString("bkey", "").trim()
                     val existing = if (mode == "edit") SharedCamStore.cams.firstOrNull { it.id == id } else null
                     if (mode == "edit" && existing == null) {
                         Toast.makeText(this@MapActivity, "카메라 정보를 찾을 수 없어요. 새로고침 후 다시 시도해 주세요", Toast.LENGTH_SHORT).show()
                         return@runOnUiThread
                     }
-                    showSaveConfirmDialog(existing, lat, lng, heading, presetMemo, fromBuiltin)
+                    // v0.3.3 — 이동 제한 재검증(JS 클램프를 지나도 서버 저장 전에 Kotlin 에서 한 번 더 확인)
+                    val anchor = when {
+                        existing != null -> anchorForShared(existing)
+                        fromBuiltin -> anchorForBuiltinKey(builtinKey)
+                        else -> null
+                    }
+                    if (anchor != null && !EditLimit.withinLimit(anchor.first, anchor.second, lat, lng)) {
+                        Toast.makeText(this@MapActivity, "원래 위치에서 최대 100m까지만 이동할 수 있어요", Toast.LENGTH_SHORT).show()
+                        return@runOnUiThread
+                    }
+                    showSaveConfirmDialog(existing, lat, lng, heading, presetMemo, fromBuiltin, builtinKey)
                 } catch (_: Exception) {
                     Toast.makeText(this@MapActivity, "저장 정보를 읽지 못했어요. 다시 시도해 주세요", Toast.LENGTH_SHORT).show()
                 }
@@ -861,11 +907,12 @@ class MapActivity : Activity() {
      * v0.2.5 — 후면 전용: 구분은 항상 "후면 단속"으로 고정(일반 선택 제거).
      * v0.2.6 — 내장 카메라 수정(fromBuiltin)이면 위치 메모를 그 카메라의 깔끔한 라벨로 미리 채우고
      *   "저장하면 기존 빨간 점이 이 위치·방향으로 대체됩니다 (45m 내)" 안내를 작게 보여 준다.
+     * v0.3.3 — 내장(replaces_builtin_key) 대체는 거리 무관(키로 매칭)이라 안내 문구를 바꿨고, 수정 위치는 기준에서 100m까지.
      *  방향/위치 메모(수정 시 기존 값) · 작성자(앱에 기억) → [저장].
      */
     private fun showSaveConfirmDialog(
         existing: SharedCam?, lat: Double, lng: Double, heading: Int?,
-        presetMemo: String = "", fromBuiltin: Boolean = false
+        presetMemo: String = "", fromBuiltin: Boolean = false, builtinKey: String = ""
     ) {
         val isEdit = existing != null
         val scroll = ScrollView(this)
@@ -885,7 +932,7 @@ class MapActivity : Activity() {
 
         if (fromBuiltin) {
             val hint = TextView(this)
-            hint.text = "저장하면 기존 빨간 점이 이 위치·방향으로 대체됩니다 (45m 내)"
+            hint.text = "저장하면 기존 빨간 점이 이 위치·방향으로 대체됩니다 (거리 무관 · 공유를 삭제하면 빨간 점이 다시 나타나요)"
             hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             hint.setTextColor(Color.parseColor("#888888"))
             hint.setPadding(0, dp(1), 0, 0)
@@ -939,7 +986,7 @@ class MapActivity : Activity() {
                 val rp = reporter.text.toString().trim()
                 if (rp.isNotBlank()) Prefs.setSharedReporter(this, rp)
                 dlg.dismiss()
-                saveShared(existing, lat, lng, "rear", heading, dl, memo, rp, fromBuiltin)
+                saveShared(existing, lat, lng, "rear", heading, dl, memo, rp, fromBuiltin, builtinKey)
             }
         }
         dlg.show()
@@ -948,9 +995,24 @@ class MapActivity : Activity() {
     private fun saveShared(
         existing: SharedCam?, lat: Double, lng: Double, camType: String,
         headingDeg: Int?, directionLabel: String, memo: String, reporter: String,
-        fromBuiltin: Boolean = false
+        fromBuiltin: Boolean = false, builtinKey: String = ""
     ) {
         val app = applicationContext
+        // v0.3.3 — 서버 저장 직전 마지막 재검증: 기준 위치에서 100m를 넘으면 저장하지 않는다(추가(＋)는 기준 없음 → 무제한).
+        val anchor = when {
+            existing != null -> anchorForShared(existing)
+            fromBuiltin -> anchorForBuiltinKey(builtinKey)
+            else -> null
+        }
+        if (anchor != null && !EditLimit.withinLimit(anchor.first, anchor.second, lat, lng)) {
+            Toast.makeText(this, "원래 위치에서 최대 100m까지만 이동할 수 있어요", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // v0.3.3 — 대체할 내장 카메라 키: 내장 카메라를 수정해 새로 등록할 때는 그 내장 키, 공유 카메라 수정 시에는 기존 키를 그대로 보낸다.
+        val replacesKey: String? = if (existing == null) {
+            val k = if (fromBuiltin) builtinKey.trim() else ""
+            if (k.isEmpty()) null else k
+        } else existing.replacesBuiltinKey
         // v0.2.6 — 내장 카메라 수정이거나 현재 내 위치에서 100m 넘게 떨어진 곳이면
         // 저장 후에도 자동 추적을 켜지 않고 수정한 카메라 자리에 머문다(◎ FAB 를 누르면 내 위치로 복귀).
         val here = currentLocation()
@@ -963,9 +1025,9 @@ class MapActivity : Activity() {
         }
         Thread {
             val res = if (existing == null) {
-                SharedCamApi.add(lat, lng, camType, headingDeg, directionLabel, memo, reporter)
+                SharedCamApi.add(lat, lng, camType, headingDeg, directionLabel, memo, reporter, replacesKey)
             } else {
-                SharedCamApi.update(existing.id, lat, lng, camType, headingDeg, directionLabel, memo, reporter)
+                SharedCamApi.update(existing.id, lat, lng, camType, headingDeg, directionLabel, memo, reporter, replacesKey)
             }
             if (res.ok) SharedCamStore.refresh(app)
             runOnUiThread {
