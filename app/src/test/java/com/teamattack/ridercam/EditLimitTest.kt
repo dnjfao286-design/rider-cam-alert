@@ -86,7 +86,9 @@ class EditLimitTest {
             val d = EditLimit.distanceM(anchorLat, anchorLng, c.first, c.second)
             assertTrue("방위 $deg → 클램프 거리 $d", d in 99.5..100.05)
             val b = Geo.bearing(anchorLat, anchorLng, c.first, c.second)
-            assertEquals("방위 $deg 유지", deg, b, 0.6)
+            // 0°/360° 경계(정북=0°가 359.999…°로 계산됨)를 감안해 각도 차이(0~180)로 비교한다
+            val diff = Geo.angleDiff(deg, b)
+            assertTrue("방위 $deg 유지 (실제 $b°, 차이 $diff°)", diff <= 0.6)
             deg += 10.0
         }
     }
